@@ -108,7 +108,7 @@
         run.ending_reason === 'acquired' ? 'Acquired' : (run.finished_at ? 'Bankrupt' : '—'),
         run.claimed_sprint,
         run.claimed_budget,
-        formatDuration(run.duration_seconds),
+        run.finished_at ? formatDuration(run.duration_seconds) : '—',
         run.checkpoint_count,
         run.suspicious ? (run.suspicious_reason || 'yes') : 'no',
         run.approved ? 'yes' : 'no'
