@@ -29,15 +29,18 @@
     // (a phone held upright looks down the length of the ship).
     fit(w, h) {
       this.viewportW = w; this.viewportH = h;
+      // Frame the game view itself, even if the title shot is on screen now:
+      // slide/project below would otherwise measure through that other camera.
+      const cineWas = this.cine; this.cine = 0;
       const aspect = w / h;
       this.yaw = aspect > 1.05 ? 0.3 : aspect > 0.8 ? 0.85 : 1.22;
       this.pitch = aspect > 1.05 ? 0.88 : 0.96;
       this.shiftX = 0; this.shiftY = 0; this.tx = 1; this.ty = 0; this.tz = 0;
       const small = Math.min(w, h) < 520, top = (aspect > 1.05 ? 84 : 128) * (small && aspect > 1 ? 0.6 : 1), side = 14, bottom = small ? 26 : 34;
       const bounds = () => {
-        const b = [1e9, 1e9, -1e9, -1e9], cineWas = this.cine; this.cine = 0;
+        const b = [1e9, 1e9, -1e9, -1e9];
         for (const p of FIT) { const s = this.project(p[0], p[1], p[2]); b[0] = Math.min(b[0], s.x); b[1] = Math.min(b[1], s.y); b[2] = Math.max(b[2], s.x); b[3] = Math.max(b[3], s.y); }
-        this.cine = cineWas; return b;
+        return b;
       };
       this.dist = 60;
       for (let i = 0; i < 14; i++) { // converge on the closest framing that fits
@@ -49,6 +52,7 @@
       }
       this.fitDist = this.dist;
       this.home = { tx: this.tx, tz: this.tz, yaw: this.yaw, pitch: this.pitch };
+      this.cine = cineWas;
     },
     // Re-frames for the new size but keeps the player's own zoom and pan — a
     // phone's address bar sliding away counts as a resize too.

@@ -102,6 +102,20 @@ describe('Camera.onResize', () => {
   });
 });
 
+describe('resizing while the title shot is showing', () => {
+  it.each([1, 0.5])('still frames the ship correctly (cine %d)', (cine) => {
+    Camera.init(1400, 800);
+    Camera.cinePose = { ...Camera.pose(), dist: 35, yaw: 0.86, pitch: 0.16, shiftX: 0.34 };
+    Camera.cine = cine;
+    Camera.onResize(2000, 1106);
+    expect(Camera.cine).toBe(cine);
+    const { tx, tz, dist } = Camera;
+    Camera.cine = 0;
+    Camera.init(2000, 1106);
+    expect(tx).toBeCloseTo(Camera.tx, 6); expect(tz).toBeCloseTo(Camera.tz, 6); expect(dist).toBeCloseTo(Camera.dist, 6);
+  });
+});
+
 describe('Camera.pose', () => {
   it('blends toward the cinematic pose', () => {
     Camera.cinePose = { ...Camera.pose(), dist: Camera.dist + 10 };
