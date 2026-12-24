@@ -13,5 +13,5 @@ migrations_dir = "migrations/v1"
 [[d1_databases]]
 binding = "DB_V2"
 database_name = "ship-happens-v2"
-database_id = "TODO-id-printed-by-wrangler-d1-create-ship-happens-v2"
+database_id = "0bf85770-89e5-49c2-b52a-be7f0d0f6494"
 migrations_dir = "migrations/v2"
