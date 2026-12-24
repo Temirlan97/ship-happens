@@ -9,7 +9,7 @@
 // (and can't usefully) assert on.
 //
 // Usage: node scripts/screenshot.js [outputPath] [--url=http://localhost:8788]
-//   [--width=1600] [--height=1000] [--wait=800]
+//   [--width=1600] [--height=1000] [--wait=3000]
 //
 // Requires `npm run pages:dev` already running in another terminal/process
 // — this script does not manage that server's lifecycle itself, so repeat
@@ -19,7 +19,7 @@ import { chromium } from 'playwright';
 import path from 'path';
 
 function parseArgs(argv) {
-  const opts = { url: 'http://localhost:8788', width: 1600, height: 1000, wait: 800, out: 'scratchpad/screenshot.png' };
+  const opts = { url: 'http://localhost:8788', width: 1600, height: 1000, wait: 3000, out: 'scratchpad/screenshot.png' };
   for (const arg of argv) {
     if (arg.startsWith('--url=')) opts.url = arg.slice(6);
     else if (arg.startsWith('--width=')) opts.width = parseInt(arg.slice(8), 10);
@@ -32,7 +32,7 @@ function parseArgs(argv) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({ args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] }); // the board is WebGL
   const pageCtx = await browser.newContext({ viewport: { width: opts.width, height: opts.height } });
   const page = await pageCtx.newPage();
   await page.goto(opts.url, { waitUntil: 'networkidle' });

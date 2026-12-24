@@ -2,12 +2,12 @@
 
 A browser-based tower defense game where the "towers" are your startup's
 team, the "enemies" are bugs/competitors/incidents, and the resource you're
-defending is your company's cash. Hire teammates at desks around the
-office, promote them, and don't run out of money before the next funding
+defending is your company's cash. The office is a ship: hire teammates at
+desks around the deck, promote them, and don't run out of money before the next funding
 round closes.
 
 Plain HTML/CSS/JavaScript, no build step, no external runtime
-dependencies — open `index.html` in a browser and it runs.
+dependencies — open `index.html` in a browser with WebGL 2 and it runs.
 
 ## Running it locally
 
@@ -65,20 +65,17 @@ Settings → Secrets and variables → Actions:
 ## Project layout
 
 - `index.html` / `css/style.css` — markup and styling for the HUD, panels,
-  and screen overlays; the game board itself is a `<canvas>`.
-- `js/` — game code, loaded as plain `<script>` tags in dependency order
-  (`config` → `assets` → `audio` → `path` → `entities` → `waves` → `game`
-  → `ui` → `main`), each attaching to the shared `window.Game` namespace.
-- `assets/` — sprite art (tiles, characters, enemies). `art-sources/`
-  alongside it holds raw image-generation source files kept for reference,
-  not loaded by the game.
+  and screen overlays; the game board itself is a WebGL `<canvas>`.
+- `js/` — game code, loaded as plain `<script>` tags in dependency order,
+  each attaching to the shared `window.Game` namespace:
+  - rules: `config`, `path` (board geometry), `entities`, `waves`, `game`
+  - 3D: `gl` (WebGL2 renderer and shaders), `models` (every character and
+    prop, built from code), `camera`, `view` (turns game state into a scene)
+  - `audio` (all sound effects and music, synthesized live), `ui`, `main`
+- Nothing is loaded as an image, model or sound file: it is all code.
+  `assets/` and `art-sources/` hold the original 2D version's sprites and
+  are no longer used.
 - `tests/` — Vitest suite; see `tests/README.md`.
-
-## Asset credits
-
-Some tile-naming conventions trace back to Kenney's CC0 isometric tower
-defense set (`assets/KENNEY_LICENSE.txt`); most in-game art has since been
-replaced with custom-generated art specific to this game's theme.
 
 ## License
 

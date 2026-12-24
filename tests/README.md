@@ -9,17 +9,13 @@ matter: economy math, path/grid geometry, wave scheduling, combat/stat
 formulas, hit-testing. These are held to a near-100% coverage threshold
 (see `vitest.config.js`) via real behavioral assertions.
 
-`tests/render/` covers canvas drawing (`draw()` methods) and DOM wiring
-(`ui.js`). These are asserted at a lighter "runs without throwing and takes
-the right branch" level rather than pixel/call-count assertions — mocking
-a canvas 2D context to assert exact draw calls has a poor cost/value ratio
-(it mostly just re-describes the implementation), and the project's actual
-history this session backs that up: every real regression caught along the
-way (hover cursors, resize snapping, desk mirroring, corner-tile rendering)
-was caught by *running the game in a browser and looking at it*, not by
-asserting canvas call counts. The smoke tests here exist to catch crashes
-and gross branch mistakes cheaply in CI; a full visual check before release
-still belongs in a real browser.
+`tests/render/` covers the 3D scene (`view.js`, `models.js`) and DOM wiring
+(`ui.js`) at a lighter "runs without throwing and takes the right branch"
+level. The scene tests run the real code against a fake renderer
+(`tests/helpers/fakeRenderer.js`) that records frames instead of drawing
+them. The WebGL half of `gl.js` (shaders, buffers) can't run in jsdom, so
+always look at the game in a real browser (`npm run screenshot`) after
+touching it: a broken shader passes every test here.
 
 ## How the game code is loaded
 
@@ -43,11 +39,6 @@ drift from what actually ships.
 implement: a minimal `AudioContext` stand-in (so functions with sound side
 effects run unmodified instead of needing every test to know which calls
 happen to make noise) and a working no-op `<canvas>` 2D context.
-
-`tests/helpers/fakeImage.js` is opt-in (only some `tests/render/*` tests use
-it): it replaces `window.Image` with a stub that "loads" synchronously, so
-tests can exercise the real-sprite-art code paths in `entities.js`/`path.js`
-and not just their art-not-ready-yet procedural fallbacks.
 
 ## The leaderboard backend (`functions/`)
 

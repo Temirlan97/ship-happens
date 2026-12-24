@@ -9,6 +9,7 @@ class FakeAudioParam {
   setValueAtTime() { return this; }
   linearRampToValueAtTime() { return this; }
   exponentialRampToValueAtTime() { return this; }
+  setTargetAtTime() { return this; }
 }
 class FakeAudioNode {
   connect() { return this; }
@@ -44,6 +45,7 @@ class FakeAudioContext {
   }
   createGain() { return new FakeGainNode(); }
   createOscillator() { return new FakeOscillatorNode(); }
+  createDynamicsCompressor() { return new FakeAudioNode(); }
   createBiquadFilter() { return new FakeBiquadFilterNode(); }
   createBufferSource() { return new FakeAudioBufferSourceNode(); }
   createBuffer(channels, length) {
@@ -51,6 +53,7 @@ class FakeAudioContext {
     return { getChannelData: () => data };
   }
   resume() {}
+  suspend() {}
 }
 
 window.AudioContext = FakeAudioContext;

@@ -4,7 +4,7 @@ import { loadGame } from '../helpers/loadGame.js';
 let Game, CFG, WaveManager;
 
 beforeEach(() => {
-  Game = loadGame(['config.js', 'assets.js', 'audio.js', 'waves.js']);
+  Game = loadGame(['config.js', 'audio.js', 'waves.js']);
   CFG = Game.Config;
   WaveManager = Game.Waves.WaveManager;
 });

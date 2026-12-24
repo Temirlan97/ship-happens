@@ -1,146 +1,111 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { loadGame } from '../helpers/loadGame.js';
 
-let Game, Camera;
+let Camera, PATH;
 
 beforeEach(() => {
-  Game = loadGame();
-  Camera = Game.Camera;
+  const Game = loadGame();
+  Camera = Game.Camera; PATH = Game.Path;
+  PATH.relayout(1600, 1000);
+  Camera.init(1600, 1000);
 });
+
+const SIZES = [[1600, 1000], [900, 900], [390, 844], [844, 390]];
 
 describe('Camera.init', () => {
-  it('starts zoomed to exactly minZoom (auto-fit) — the core phone-visibility fix', () => {
-    Camera.init(390, 844, 1600, 1000);
-    expect(Camera.zoom).toBe(Camera.minZoom);
-  });
-
-  it('centers the world in the viewport', () => {
-    Camera.init(1600, 1000, 1600, 1000);
-    const topLeft = Camera.worldToScreen(0, 0);
-    const bottomRight = Camera.worldToScreen(1600, 1000);
-    const leftGap = topLeft.x;
-    const rightGap = 1600 - bottomRight.x;
-    expect(leftGap).toBeCloseTo(rightGap, 5);
-  });
-
-  it('is width-constrained on a narrow phone viewport (min of the two axis ratios)', () => {
-    Camera.init(390, 844, 1600, 1000);
-    const widthFit = (390 / 1600) * 0.94;
-    expect(Camera.zoom).toBeCloseTo(widthFit, 5);
-  });
-});
-
-describe('Camera.worldToScreen / screenToWorld', () => {
-  it('are exact inverses across a spread of zoom/pan combinations', () => {
-    const cases = [
-      { zoom: 1, panX: 0, panY: 0 },
-      { zoom: 0.5, panX: 100, panY: -40 },
-      { zoom: 2.3, panX: -300, panY: 250 },
-    ];
-    for (const c of cases) {
-      Camera.zoom = c.zoom; Camera.panX = c.panX; Camera.panY = c.panY;
-      for (const [x, y] of [[0, 0], [800, 500], [1600, 1000], [-50, 3000]]) {
-        const screen = Camera.worldToScreen(x, y);
-        const world = Camera.screenToWorld(screen.x, screen.y);
-        expect(world.x).toBeCloseTo(x, 6);
-        expect(world.y).toBeCloseTo(y, 6);
-      }
+  it.each(SIZES)('shows every cell of the board at %i x %i', (w, h) => {
+    Camera.init(w, h);
+    expect(Camera.zoom).toBe(1);
+    for (const [c, r] of [[0, 0], [15, 0], [0, 9], [15, 9]]) {
+      const p = PATH.cellCenter(c, r), s = Camera.worldToScreen(p.x, p.y);
+      expect(s.x).toBeGreaterThan(0); expect(s.x).toBeLessThan(w);
+      expect(s.y).toBeGreaterThan(0); expect(s.y).toBeLessThan(h);
     }
   });
 });
 
-describe('Camera.zoomAround', () => {
-  beforeEach(() => { Camera.init(1600, 1000, 1600, 1000); });
-
-  it('keeps the world point under the anchor fixed on screen when zooming in', () => {
-    const before = Camera.screenToWorld(1000, 400);
-    Camera.zoomAround(1.5, 1000, 400);
-    const after = Camera.screenToWorld(1000, 400);
-    expect(after.x).toBeCloseTo(before.x, 5);
-    expect(after.y).toBeCloseTo(before.y, 5);
+describe('Camera.worldToScreen / screenToWorld', () => {
+  it('are inverses on the deck across zoom, pan and orbit', () => {
+    const check = () => {
+      for (const [x, y] of [[800, 500], [400, 420], [1100, 700]]) {
+        const s = Camera.worldToScreen(x, y), w = Camera.screenToWorld(s.x, s.y);
+        expect(w.x).toBeCloseTo(x, 5); expect(w.y).toBeCloseTo(y, 5);
+      }
+    };
+    check();
+    Camera.zoomAround(2, 500, 500); check();
+    Camera.panBy(80, -40); check();
+    Camera.rotateBy(0.6, -0.1); check();
   });
 
-  it('keeps the anchor fixed when zooming out too', () => {
-    // Zoom in first via the real API (not a raw assignment) so pan stays
-    // internally consistent with the new zoom — a raw `Camera.zoom = 2`
-    // would leave panX/panY computed for the OLD zoom, an inconsistent
-    // state no real gesture sequence could ever produce.
-    Camera.zoomAround(2 / Camera.zoom, 800, 500);
-    const before = Camera.screenToWorld(500, 700);
-    Camera.zoomAround(0.7, 500, 700);
-    const after = Camera.screenToWorld(500, 700);
-    expect(after.x).toBeCloseTo(before.x, 5);
-    expect(after.y).toBeCloseTo(before.y, 5);
+  it('puts taller things higher on screen', () => {
+    expect(Camera.worldToScreen(800, 500, 1).y).toBeLessThan(Camera.worldToScreen(800, 500).y);
   });
 
-  it('clamps to maxZoom, and the anchor math still holds at the clamped value', () => {
-    Camera.zoomAround(1000, 1000, 400); // absurd factor, way past maxZoom
-    expect(Camera.zoom).toBe(Camera.maxZoom);
-    const before = Camera.screenToWorld(1000, 400);
-    Camera.zoomAround(1000, 1000, 400); // already at max — anchor math must still be self-consistent
-    expect(Camera.zoom).toBe(Camera.maxZoom);
-    const after = Camera.screenToWorld(1000, 400);
-    expect(after.x).toBeCloseTo(before.x, 5);
-    expect(after.y).toBeCloseTo(before.y, 5);
-  });
-
-  it('clamps to minZoom (cannot zoom out past "whole board fits")', () => {
-    Camera.zoomAround(0.0001, 1000, 400);
-    expect(Camera.zoom).toBe(Camera.minZoom);
+  it('viewProj agrees with project', () => {
+    const b = Camera.basis(), m = Camera.viewProj(b, 0.5, 400), s = Camera.project(2, 1, -3, b);
+    const v = [2, 1, -3, 1], row = (i) => v.reduce((t, q, k) => t + q * m[k * 4 + i], 0);
+    expect((row(0) / row(3) + 1) / 2 * 1600).toBeCloseTo(s.x, 1);
+    expect((1 - row(1) / row(3)) / 2 * 1000).toBeCloseTo(s.y, 1);
   });
 });
 
-describe('Camera.panBy clamping', () => {
-  it('is a no-op at minZoom — the board already exactly fills/under-fills the viewport, centered', () => {
-    Camera.init(1600, 1000, 1600, 1000); // zoom starts at minZoom
-    const before = { panX: Camera.panX, panY: Camera.panY };
-    Camera.panBy(500, 500);
-    expect(Camera.panX).toBe(before.panX);
-    expect(Camera.panY).toBe(before.panY);
+describe('Camera.zoomAround', () => {
+  it('keeps the point under the cursor fixed', () => {
+    const before = Camera.screenToWorld(850, 520);
+    Camera.zoomAround(1.8, 850, 520);
+    const after = Camera.screenToWorld(850, 520);
+    expect(after.x).toBeCloseTo(before.x, 4); expect(after.y).toBeCloseTo(before.y, 4);
   });
 
-  it('stops exactly at the world edge when panning past it at a higher zoom', () => {
-    Camera.init(1600, 1000, 1600, 1000);
-    Camera.zoom = Camera.maxZoom;
-    Camera.panX = 0; Camera.panY = 0;
-    Camera.panBy(100000, 100000); // way past any real edge
-    // Panning right/down reveals the world's own top-left edge — panX/panY
-    // can never exceed 0 (that would show empty space left of/above x=0).
-    expect(Camera.panX).toBe(0);
-    expect(Camera.panY).toBe(0);
+  it('never goes past its limits', () => {
+    Camera.zoomAround(1000, 800, 500);
+    const max = Camera.zoom;
+    expect(max).toBeGreaterThan(3);
+    Camera.zoomAround(1000, 800, 500);
+    expect(Camera.zoom).toBe(max);
+    Camera.zoomAround(0.0001, 800, 500);
+    expect(Camera.zoom).toBe(1);
+  });
+});
 
-    const minPanX = Camera.viewportW - Camera.worldW * Camera.zoom;
-    const minPanY = Camera.viewportH - Camera.worldH * Camera.zoom;
-    Camera.panBy(-1000000, -1000000); // way past the opposite edge
-    expect(Camera.panX).toBe(minPanX);
-    expect(Camera.panY).toBe(minPanY);
+describe('Camera.panBy / rotateBy limits', () => {
+  it('cannot pan while the whole ship is in view', () => {
+    const { tx, tz } = Camera;
+    Camera.panBy(500, 500);
+    expect(Camera.tx).toBe(tx); expect(Camera.tz).toBe(tz);
+  });
+
+  it('cannot lose the ship when zoomed in', () => {
+    Camera.zoomAround(4, 800, 500);
+    for (let i = 0; i < 50; i++) Camera.panBy(-900, -900);
+    expect(Math.abs(Camera.tx - Camera.home.tx)).toBeLessThanOrEqual(12);
+    expect(Math.abs(Camera.tz - Camera.home.tz)).toBeLessThanOrEqual(7);
+  });
+
+  it('cannot tip below the horizon or over the top', () => {
+    Camera.rotateBy(0, -10); expect(Camera.pitch).toBeGreaterThan(0.3);
+    Camera.rotateBy(0, 10); expect(Camera.pitch).toBeLessThan(Math.PI / 2);
   });
 });
 
 describe('Camera.onResize', () => {
-  it('re-clamps zoom into the new bounds if the new viewport is smaller', () => {
-    Camera.init(1600, 1000, 1600, 1000);
-    Camera.zoom = Camera.maxZoom;
+  it("keeps the player's own zoom", () => {
+    Camera.zoomAround(2, 800, 500);
+    Camera.onResize(1600, 940);
+    expect(Camera.zoom).toBeCloseTo(2, 6);
+  });
+
+  it('stays fully zoomed out if it was', () => {
     Camera.onResize(390, 844);
-    expect(Camera.zoom).toBeLessThanOrEqual(Camera.maxZoom);
-    expect(Camera.zoom).toBeGreaterThanOrEqual(Camera.minZoom);
+    expect(Camera.zoom).toBeCloseTo(1, 6);
   });
+});
 
-  it('does not reset a manually-changed zoom back to auto-fit', () => {
-    Camera.init(1600, 1000, 1600, 1000);
-    const manualZoom = (Camera.minZoom + Camera.maxZoom) / 2;
-    Camera.zoom = manualZoom;
-    Camera.onResize(1600, 1000); // same viewport, nothing forcing a re-fit
-    expect(Camera.zoom).toBe(manualZoom);
-  });
-
-  it('re-clamps pan to stay valid after the viewport changes', () => {
-    Camera.init(1600, 1000, 1600, 1000);
-    Camera.zoom = Camera.maxZoom;
-    Camera.panX = 0; Camera.panY = 0; // pinned at the top-left edge
-    Camera.onResize(390, 844); // much smaller viewport — old pan may now be invalid
-    const minPanX = Camera.viewportW - Camera.worldW * Camera.zoom;
-    expect(Camera.panX).toBeLessThanOrEqual(0);
-    expect(Camera.panX).toBeGreaterThanOrEqual(minPanX);
+describe('Camera.pose', () => {
+  it('blends toward the cinematic pose', () => {
+    Camera.cinePose = { ...Camera.pose(), dist: Camera.dist + 10 };
+    Camera.cine = 0.5;
+    expect(Camera.pose().dist).toBeCloseTo(Camera.dist + 5, 9);
   });
 });

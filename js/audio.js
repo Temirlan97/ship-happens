@@ -7,8 +7,21 @@
 
   function ensureCtx() {
     if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx.state === 'suspended' && !document.hidden) ctx.resume();
     return ctx;
+  }
+
+  // Everything runs through one compressed master bus, so a screen full of
+  // explosions gets denser instead of clipping.
+  let master = null, music = null;
+  function out() {
+    if (!master) {
+      master = ctx.createGain();
+      master.gain.value = muted ? 0 : 0.9;
+      const comp = ctx.createDynamicsCompressor();
+      master.connect(comp).connect(ctx.destination);
+    }
+    return master;
   }
 
   function envGain(t0, attack, duration, peak) {
@@ -34,7 +47,7 @@
       f.type = 'lowpass'; f.frequency.value = opts.filterFreq;
       node.connect(f); node = f;
     }
-    node.connect(g).connect(ctx.destination);
+    node.connect(g).connect(out());
     osc.start(t0);
     osc.stop(t0 + duration + 0.03);
   }
@@ -48,7 +61,7 @@
     osc.frequency.setValueAtTime(freqStart, t0);
     osc.frequency.exponentialRampToValueAtTime(Math.max(1, freqEnd), t0 + duration);
     const g = envGain(t0, opts.attack || 0.008, duration, peak || 0.25);
-    osc.connect(g).connect(ctx.destination);
+    osc.connect(g).connect(out());
     osc.start(t0);
     osc.stop(t0 + duration + 0.03);
   }
@@ -68,15 +81,97 @@
     filter.frequency.setValueAtTime(filterFreq || 1500, t0);
     if (opts.filterSweepTo) filter.frequency.exponentialRampToValueAtTime(opts.filterSweepTo, t0 + duration);
     const g = envGain(t0, opts.attack || 0.004, duration, peak || 0.3);
-    src.connect(filter).connect(g).connect(ctx.destination);
+    src.connect(filter).connect(g).connect(out());
     src.start(t0);
   }
 
   const rnd = (a, b) => a + Math.random() * (b - a);
 
+  // ---- music and sea ----------------------------------------------------
+  // A small generative band: plucked melody, bass, pad and brushes, composed
+  // bar by bar. It listens to the game — drums join while a sprint is running,
+  // and the storm and night legs of the voyage move to darker chords.
+  const BRIGHT = [[0, 4, 7, 11], [9, 12, 16, 19], [5, 9, 12, 16], [7, 11, 14, 17]];
+  const DARK = [[9, 12, 16, 19], [5, 9, 12, 16], [2, 5, 9, 12], [4, 8, 11, 14]];
+  const STEP = 60 / 104 / 4;
+  let nextStep = 0, step = 0, motif = [], timer = null, surf = null;
+  const hz = (semi) => 130.81 * Math.pow(2, semi / 12);
+
+  function note(freq, at, len, type, peak, attack, cutoff) {
+    const o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+    o.type = type; o.frequency.value = freq;
+    f.type = 'lowpass'; f.frequency.value = cutoff;
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(peak, at + attack);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+    o.connect(f).connect(g).connect(music);
+    o.start(at); o.stop(at + len + 0.05);
+  }
+  let hiss = null;
+  function brush(at, len, peak, freq) {
+    const n = ctx.createBufferSource(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+    n.buffer = hiss; f.type = 'highpass'; f.frequency.value = freq;
+    g.gain.setValueAtTime(peak, at); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+    n.connect(f).connect(g).connect(music);
+    n.start(at, Math.random()); n.stop(at + len + 0.02);
+  }
+  function playStep(at) {
+    const core = window.Game.Core, wave = core && core.waves ? core.waves.waveIndex : 0;
+    const playing = core && core.state === 'playing', busy = playing && core.enemies.length > 0;
+    const dark = wave >= 8, s = step % 16, bar = Math.floor(step / 16), chord = (dark ? DARK : BRIGHT)[bar % 4];
+    if (s === 0) {
+      // Same motif for two bars, then a variation, so it sounds written.
+      if (bar % 2 === 0) motif = Array.from({ length: 16 }, (_, i) => (Math.random() < (i % 4 === 0 ? 0.75 : i % 2 ? 0.16 : 0.45) ? Math.floor(Math.random() * 4) : -1));
+      chord.forEach((n, i) => note(hz(n) * (1 + i * 0.0015), at, STEP * 17, 'triangle', 0.022, 0.5, 900));
+    }
+    if (s === 0 || s === 6 || (busy && s === 10) || (s === 12 && bar % 2)) note(hz(chord[s === 12 ? 2 : 0] - 12), at, STEP * 3.2, 'triangle', 0.13, 0.012, 420);
+    const m = motif[s];
+    if (m >= 0) {
+      const f = hz(chord[m] + 12);
+      note(f, at, 0.42, 'sine', 0.055, 0.004, 5000);
+      note(f * 4, at, 0.09, 'sine', 0.012, 0.002, 9000); // mallet tick
+    }
+    if (playing && s % 4 === 2) brush(at, 0.05, 0.022, 7000);
+    if (busy) {
+      if (s === 0 || s === 8 || s === 11) { const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.setValueAtTime(130, at); o.frequency.exponentialRampToValueAtTime(42, at + 0.12); g.gain.setValueAtTime(0.2, at); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.2); o.connect(g).connect(music); o.start(at); o.stop(at + 0.22); }
+      if (s === 4 || s === 12) brush(at, 0.13, 0.07, 1800);
+      if (s % 2 === 0) brush(at, 0.03, 0.018, 8500);
+    }
+    step++;
+  }
+  function tick() {
+    if (!ctx || ctx.state !== 'running') return;
+    const core = window.Game.Core, quiet = core && (core.state === 'paused' || core.state === 'gameover');
+    music.gain.setTargetAtTime(quiet ? 0.18 : 0.75, ctx.currentTime, 0.4);
+    const storm = core && core.waves && core.waves.waveIndex >= 8 && core.waves.waveIndex < 10;
+    surf.gain.setTargetAtTime((storm ? 0.1 : 0.045) * (1 + 0.5 * Math.sin(ctx.currentTime * 0.7)), ctx.currentTime, 0.4);
+    if (nextStep < ctx.currentTime) nextStep = ctx.currentTime + 0.06;
+    while (nextStep < ctx.currentTime + 0.3) { playStep(nextStep); nextStep += STEP * (step % 2 ? 0.88 : 1.12); }
+  }
+
   const SFX = {
+    // Browsers only allow sound after a gesture; main.js calls this on the first one.
+    startMusic() {
+      if (timer) return;
+      ensureCtx();
+      music = ctx.createGain(); music.gain.value = 0.75; music.connect(out());
+      hiss = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
+      const data = hiss.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      const sea = ctx.createBufferSource(), f = ctx.createBiquadFilter();
+      surf = ctx.createGain(); surf.gain.value = 0.0001;
+      sea.buffer = hiss; sea.loop = true; f.type = 'lowpass'; f.frequency.value = 520;
+      sea.connect(f).connect(surf).connect(out()); sea.start();
+      timer = setInterval(tick, 90);
+      document.addEventListener('visibilitychange', () => { if (document.hidden) ctx.suspend(); else ctx.resume(); });
+    },
+    thunder() {
+      ensureCtx();
+      noiseBurst(0.25, 0.22, 1400, { delay: 0.25, filterSweepTo: 300 });
+      noiseBurst(2.4, 0.42, 260, { delay: 0.35, filterSweepTo: 60, attack: 0.08 });
+    },
     init() { ensureCtx(); },
-    setMuted(v) { muted = v; },
+    setMuted(v) { muted = v; if (master) master.gain.setTargetAtTime(v ? 0 : 0.9, ctx.currentTime, 0.04); },
     isMuted() { return muted; },
 
     // ---- attacks ----

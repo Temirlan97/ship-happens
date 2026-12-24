@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { loadGame } from '../helpers/loadGame.js';
-import { installFakeImage } from '../helpers/fakeImage.js';
+import { attachFakeRenderer } from '../helpers/fakeRenderer.js';
 
 let Game, CFG, Core, PATH;
 
@@ -10,6 +10,7 @@ beforeEach(() => {
   Core = Game.Core;
   PATH = Game.Path;
   PATH.relayout(1600, 1000);
+  attachFakeRenderer(Game);
 });
 
 describe('Core.render — empty board', () => {
@@ -38,7 +39,7 @@ describe('Core.render — populated board', () => {
     Core.spawnParticles(100, 100, '#fff', 3, 40);
     Core.spawnBigPayday(15000);
     Core.effects.push({ type: 'ring', x: 10, y: 10, maxRadius: 20, life: 0.2, maxLife: 0.35, color: '#fff' });
-    Core.effects.push({ type: 'lightning', life: 0.1, maxLife: 0.16, points: [{ x: 0, y: 0 }, { x: 10, y: 10 }], color: '#fff', glow: '#fff' });
+    Core.effects.push({ type: 'lightning', life: 0.1, maxLife: 0.16, from: { x: 0, y: 0, h: 1 }, to: { x: 10, y: 10, h: 0.4 }, color: '#fff', glow: '#fff' });
     Core.effects.push({ type: 'flash', x: 10, y: 10, r: 10, life: 0.1, maxLife: 0.18, color: '#fff' });
     Core.effects.push({ type: 'floatText', x: 10, y: 10, life: 0.5, maxLife: 1.1, text: '+$5', color: '#fff' });
     expect(() => Core.render()).not.toThrow();
@@ -57,22 +58,6 @@ describe('Core.render — populated board', () => {
     Core.budget = 1000;
     Core.useCeoBonuses();
     expect(() => Core.render()).not.toThrow();
-  });
-
-  it('draws the "$" marker for a hired engineer but not for the coffee machine', () => {
-    Core.budget = 100000;
-    const d = CFG.DESK_POSITIONS[0];
-    Core.hireAt(d.col, d.row, 'engineer');
-    Core.hireAt(CFG.COFFEE_SPOT.col, CFG.COFFEE_SPOT.row, 'coffee');
-    Core.state = 'playing';
-    Core.useCeoBonuses();
-    // Call drawBonusMarkers directly (not the full render()) so the count
-    // can't be contaminated by the unrelated "$" cashFly effect glyph or
-    // any empty-desk "+" badge sharing the same radius-7 circle style.
-    const ctx = document.getElementById('gameCanvas').getContext('2d');
-    const fillText = vi.spyOn(ctx, 'fillText');
-    expect(() => Core.drawBonusMarkers(ctx)).not.toThrow();
-    expect(fillText.mock.calls.filter((args) => args[0] === '$')).toHaveLength(1);
   });
 
   it('draws a coffee-cup marker over a personally-buffed tower without throwing', () => {
@@ -99,12 +84,6 @@ describe('Core.render — populated board', () => {
     Core.hoverTarget = { type: 'desk', desk: d };
     expect(() => Core.render()).not.toThrow();
     Core.hoverTarget = { type: 'coffee' };
-    expect(() => Core.render()).not.toThrow();
-  });
-
-  it('draws with real desk/coffee sprite art loaded, instead of the procedural fallback', async () => {
-    installFakeImage();
-    await new Promise((resolve) => Game.Assets.loadAll(resolve));
     expect(() => Core.render()).not.toThrow();
   });
 });

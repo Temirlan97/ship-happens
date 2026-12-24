@@ -20,18 +20,7 @@ beforeEach(() => {
   // bindInput's toCanvasXY would turn every click coordinate into NaN.
   canvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: canvas.width, height: canvas.height });
   PATH.relayout(canvas.width, canvas.height);
-  // Force an identity camera (zoom 1, no pan) so every existing test's
-  // world-pixel coordinates keep meaning exactly what they say — camera
-  // zoom/pan behavior itself is covered separately in tests/logic/camera.test.js.
-  // Also sync Camera's own viewport/world bookkeeping to this file's actual
-  // canvas size — Camera.init ran once already at game.js's module-load
-  // time using jsdom's default window size, which doesn't match the
-  // 1600x1000 this file uses, and clampPan()/onResize() read those stored
-  // dimensions directly.
-  Game.Camera.zoom = 1; Game.Camera.panX = 0; Game.Camera.panY = 0;
-  Game.Camera.viewportW = canvas.width; Game.Camera.viewportH = canvas.height;
-  Game.Camera.worldW = PATH.BOARD_W; Game.Camera.worldH = PATH.BOARD_H;
-  Game.Camera.minZoom = 0.1; Game.Camera.maxZoom = 5;
+  Game.Camera.init(canvas.width, canvas.height);
   Core.bindInput();
   // ui.js keeps its own module-private reference to Core, set via UI.init —
   // showHirePanel/updateUpgradePanel are no-ops without it, same as the real
@@ -43,11 +32,14 @@ beforeEach(() => {
 // A real tap: down then up at the same point with no movement between —
 // tap logic now fires on pointerup (see bindInput's drag-vs-tap threshold),
 // not on pointerdown alone.
-function click(x, y) {
+// Takes a board position and aims at wherever the camera shows it.
+function click(bx, by) {
+  const { x, y } = Game.Camera.worldToScreen(bx, by);
   canvas.dispatchEvent(new window.MouseEvent('pointerdown', { clientX: x, clientY: y, bubbles: true }));
   canvas.dispatchEvent(new window.MouseEvent('pointerup', { clientX: x, clientY: y, bubbles: true }));
 }
-function move(x, y) {
+function move(bx, by) {
+  const { x, y } = Game.Camera.worldToScreen(bx, by);
   canvas.dispatchEvent(new window.MouseEvent('pointermove', { clientX: x, clientY: y, bubbles: true }));
 }
 
@@ -237,13 +229,6 @@ describe('clicking the CEO', () => {
     expect(Core.ceoRangePreview).toBe(false);
   });
 
-  // hitTest's screen-space hitbox is RX=32,RY=55,LIFT=30 (see js/game.js),
-  // so it reaches at most ~55+30=85px from a sprite's ground anchor in any
-  // direction. Measured (at this file's 1600x1000/zoom-1 layout) the
-  // closest DESK_POSITIONS cell center to PATH.ceoAnchor is ~204px away —
-  // comfortably more than double the hitbox's max reach, so there's no
-  // realistic overlap. These two tests pin that down as a real behavioral
-  // guarantee rather than just a one-off distance measurement.
   it('clicking the CEO does not register as the nearest desk, even at the desk closest to him', () => {
     Core.budget = 1000;
     let nearest = null, minD = Infinity;
@@ -327,21 +312,19 @@ function pup(x, y, pointerId) {
 }
 
 describe('drag-to-pan (single pointer)', () => {
-  // Zoomed in, pan parked mid-range — at exactly zoom 1 the 1600x1000 world
-  // exactly fills the 1600x1000 test viewport (nothing to pan to), and
-  // starting pan at a boundary (e.g. 0) would clamp away exactly the
-  // direction these tests drag in. Mid-range leaves room on both sides.
-  beforeEach(() => {
-    Game.Camera.zoom = 2; Game.Camera.panX = -800; Game.Camera.panY = -500;
-  });
+  // Zoomed in, so there is room to pan in every direction.
+  beforeEach(() => { Game.Camera.zoomAround(2.5, 800, 500); });
 
   it('a drag past the threshold pans the camera and does not fire a tap', () => {
+    const grabbed = Game.Camera.screenToWorld(700, 500);
     pdown(700, 500, 1);
     pmove(740, 515, 1); // well past the 8px drag threshold
     pup(740, 515, 1);
     expect(Core.pendingHireDesk).toBeNull(); // no tap side effect fired
-    expect(Game.Camera.panX).toBe(-760);
-    expect(Game.Camera.panY).toBe(-485);
+    // the bit of deck that was grabbed has followed the pointer
+    const now = Game.Camera.worldToScreen(grabbed.x, grabbed.y);
+    expect(Math.abs(now.x - 740)).toBeLessThan(6);
+    expect(Math.abs(now.y - 515)).toBeLessThan(6);
   });
 
   it('a tiny jitter under the threshold still fires a tap on release', () => {
@@ -360,6 +343,20 @@ describe('drag-to-pan (single pointer)', () => {
     const e = new window.MouseEvent('pointercancel', { bubbles: true });
     e.pointerId = 1;
     canvas.dispatchEvent(e);
+    expect(Core.pendingHireDesk).toBeNull();
+  });
+});
+
+describe('right-drag orbits the camera', () => {
+  it('turns the view without panning or tapping', () => {
+    const yaw = Game.Camera.yaw;
+    const fire = (type, x) => {
+      const e = new window.MouseEvent(type, { clientX: x, clientY: 500, button: 2, bubbles: true });
+      e.pointerId = 1; e.pointerType = 'mouse';
+      canvas.dispatchEvent(e);
+    };
+    fire('pointerdown', 700); fire('pointermove', 780); fire('pointerup', 780);
+    expect(Game.Camera.yaw).not.toBe(yaw);
     expect(Core.pendingHireDesk).toBeNull();
   });
 });
@@ -561,12 +558,12 @@ describe('Core.handleResize', () => {
     expect(e.y).toBe(before.y);
   });
 
-  it('resizes the canvas backing store and re-clamps the camera to the new size', () => {
-    const spy = vi.spyOn(Game.Camera, 'onResize');
+  it('re-frames the camera and closes any open popup', () => {
+    Core.pendingHireDesk = CFG.DESK_POSITIONS[0];
     Core.handleResize();
-    expect(canvas.width).toBe(window.innerWidth);
-    expect(canvas.height).toBe(window.innerHeight);
-    expect(spy).toHaveBeenCalledWith(window.innerWidth, window.innerHeight);
+    expect(Game.Camera.viewportW).toBe(window.innerWidth);
+    expect(Game.Camera.viewportH).toBe(window.innerHeight);
+    expect(Core.pendingHireDesk).toBeNull();
   });
 
   it('closes any open desk/upgrade popup since its on-screen anchor just moved', () => {
@@ -885,7 +882,7 @@ describe('acquisition offers', () => {
     Core.state = 'gameover';
     Core.gameOverReason = 'bankrupt';
     Game.UI.updateHUD();
-    expect(document.getElementById('gameoverTitle').textContent).toBe('Ran Out of Money');
+    expect(document.getElementById('gameoverTitle').textContent).toBe('Sunk');
     expect(document.getElementById('acquisitionPriceBanner').classList.contains('hidden')).toBe(true);
   });
 

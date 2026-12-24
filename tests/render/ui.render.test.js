@@ -194,10 +194,10 @@ describe('UI.renderTimeline / updateTimeline', () => {
 
   it('shows a countdown to the next stage, or the endless message once in Scale-Up', () => {
     UI.updateTimeline();
-    expect(el('timelineNext').textContent).toMatch(/^Next: /);
+    expect(el('timelineNext').textContent).toMatch(/ in \d+ sprints?$/);
     Core.waves.waveIndex = CFG.FUNDING_STAGES.at(-1).triggerSprint - 1;
     UI.updateTimeline();
-    expect(el('timelineNext').textContent).toMatch(/endless/i);
+    expect(el('timelineNext').textContent).toMatch(/open ocean/i);
   });
 });
 
@@ -312,7 +312,7 @@ describe('UI.updateHUD', () => {
     const warn = el('paydayWarning');
     expect(warn.classList.contains('hidden')).toBe(false);
     expect(warn.classList.contains('crisis')).toBe(true);
-    expect(warn.textContent).toMatch(/OUT OF MONEY/);
+    expect(warn.textContent).toMatch(/out of money/i);
   });
 
   it('warns ahead of a payday that would push the budget negative', () => {
@@ -323,7 +323,7 @@ describe('UI.updateHUD', () => {
     Core.budget = Core.towers[0].salary - 1; // payday would go negative
     UI.updateHUD();
     expect(el('paydayWarning').classList.contains('hidden')).toBe(false);
-    expect(el('paydayWarning').textContent).toMatch(/WARNING/);
+    expect(el('paydayWarning').textContent).toMatch(/can't cover payroll/i);
   });
 
   it('reflects pause/mute/speed control state', () => {
@@ -331,10 +331,10 @@ describe('UI.updateHUD', () => {
     Core.muted = true;
     Core.speed = 2;
     UI.updateHUD();
-    expect(el('pauseBtn').textContent).toBe('Resume');
+    expect(el('pauseBtn').getAttribute('aria-label')).toBe('Resume');
     expect(el('menuPlayBtn').textContent).toBe('Resume');
     expect(el('menuStartOverBtn').classList.contains('hidden')).toBe(false);
-    expect(el('muteBtn').textContent).toBe('Sound: Off');
+    expect(el('muteBtn').getAttribute('aria-label')).toBe('Sound: Off');
     expect(el('speedValue').textContent).toBe('2x');
     expect(el('speedBtn').classList.contains('active')).toBe(true);
   });
@@ -345,7 +345,7 @@ describe('UI.updateHUD', () => {
     Core.bestSprint = 9;
     Core.stats = { income: 5000, salaries: 2000, lost: 1200, kills: 34 };
     UI.updateHUD();
-    expect(el('gameoverTitle').textContent).toBe('Ran Out of Money');
+    expect(el('gameoverTitle').textContent).toBe('Sunk');
     expect(el('statSprintValue').textContent).toBe('6');
     expect(el('statBestValue').textContent).toBe('9');
     expect(el('statIncome').textContent).toBe(Game.fmt(5000));

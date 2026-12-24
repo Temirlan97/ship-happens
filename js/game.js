@@ -6,19 +6,14 @@
 (function () {
   const CFG = window.Game.Config;
   const PATH = window.Game.Path;
-  const { Enemy, Tower, strokeGlowPath, jaggedPoints } = window.Game.Entities;
+  const { Enemy, Tower } = window.Game.Entities;
   const { WaveManager } = window.Game.Waves;
 
   const canvas = document.getElementById('gameCanvas');
-  const ctx = canvas.getContext('2d');
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
-  // The world's own pixel layout is fixed forever at this one reference
-  // size (matches every direct PATH.relayout(1600,1000) call in the test
-  // suite, so the default desktop look is unchanged) — only the camera
-  // adapts to whatever real viewport/zoom/pan the player has from here on.
+  // The simulation's own pixel layout is fixed forever at this one reference
+  // size — only the camera adapts to the player's real viewport/zoom/pan.
   PATH.init(1600, 1000);
-  window.Game.Camera.init(canvas.width, canvas.height, PATH.BOARD_W, PATH.BOARD_H);
+  window.Game.Camera.init(window.innerWidth, window.innerHeight);
 
   function loadBestSprint() {
     try { return parseInt(localStorage.getItem('ship_happens_best_sprint') || '0', 10) || 0; }
@@ -146,6 +141,13 @@
     // performance.now() freezes exactly where it was when paused.
     gameTime: 0,
 
+    // Tells the 3D view something worth showing off just happened (coins,
+    // explosions, confetti...). Purely cosmetic: with no view attached — in
+    // tests — it does nothing.
+    emit(name, data) {
+      if (window.Game.View) window.Game.View.on(name, data);
+    },
+
     init() {
       Object.keys(CFG.TOWER_TYPES).forEach(t => (this.cardCooldowns[t] = 0));
       this.stats.ceoGender = this.ceoGender;
@@ -194,7 +196,7 @@
 
     // "Paydays of runway" the current Budget covers at the current burn
     // rate, 0-1 — the single number driving both the Product kiosk's
-    // health-tint glow (see path.js's drawProduct) and the CEO's combat
+    // health-tint glow (see view.js) and the CEO's combat
     // strength, so "the company looks healthy" and "the company defends
     // itself well" are always the same fact, not two separately-tuned ones.
     get runwayRatio() {
@@ -261,14 +263,14 @@
       // over its own travel time. The coffee machine is excluded: it's
       // equipment, not a teammate whose own damage/fire-rate this ability
       // could plausibly boost — giving it a cash bonus (or a "$" marker,
-      // see drawBonusMarkers) would just be a visual non-sequitur.
+      // see view.js) would just be a visual non-sequitur.
       for (const t of this.towers) {
         if (t.type === 'coffee') continue;
         const dist = Math.hypot(t.x - anchor.x, t.y - anchor.y);
         const travel = 0.3 + Math.min(0.5, dist / 900);
         this.effects.push({
           type: 'cashFly', life: travel, maxLife: travel,
-          x: anchor.x, y: anchor.y - 20, targetX: t.x, targetY: t.y - 20
+          x: anchor.x, y: anchor.y, targetX: t.x, targetY: t.y
         });
       }
       window.Game.Audio.budgetGain();
@@ -310,10 +312,10 @@
       });
       this.effects.push({ type: 'flash', life: 0.3, maxLife: 0.3, x: anchor.x, y: anchor.y, r: 140, color: GOLD });
       this.effects.push({
-        type: 'bigPayday', x: canvas.width / 2, y: canvas.height / 2,
-        life: 1.8, maxLife: 1.8, text: 'ALL-HANDS!', color: GOLD
+        type: 'bigPayday', life: 1.8, maxLife: 1.8, text: 'ALL-HANDS!', color: GOLD
       });
       this.spawnParticles(anchor.x, anchor.y, GOLD, 40, 130);
+      this.emit('allHands', anchor);
     },
 
     get ceoDisplayName() {
@@ -347,7 +349,7 @@
       for (const e of this.enemies) {
         if (e.dead || e.reachedEnd) continue;
         e.takeDamage(this.ceoAllHandsDamage);
-        this.effects.push({ type: 'lightning', life: 0.16, maxLife: 0.16, points: jaggedPoints(anchor.x, anchor.y - 20, e.x, e.y, 6, 14), color: '#fff8dc', glow: '#ffd76b' });
+        this.effects.push({ type: 'lightning', life: 0.16, maxLife: 0.16, from: { x: anchor.x, y: anchor.y, h: 1.2 }, to: { x: e.x, y: e.y, h: 0.3 }, color: '#fff8dc', glow: '#ffd76b' });
         struck = true;
       }
       // One zap per tick (not per bug hit) even if this tick struck several
@@ -375,7 +377,7 @@
       let target = null, bestProgress = -1;
       for (const e of this.enemies) {
         if (e.dead || e.reachedEnd) continue;
-        const d = Math.hypot(e.x - anchor.x, e.y - anchor.y);
+        const d = PATH.dist(e.x, e.y, anchor.x, anchor.y);
         if (d <= range && e.wpIndex > bestProgress) { bestProgress = e.wpIndex; target = e; }
       }
       if (!target) return;
@@ -385,19 +387,19 @@
       target.takeDamage(damage);
       target.applySlow(cfg.slow, cfg.slowDuration);
       window.Game.Audio.ceoFixBugsZap();
-      this.effects.push({ type: 'lightning', life: 0.16, maxLife: 0.16, points: jaggedPoints(anchor.x, anchor.y - 20, target.x, target.y, 6, 14), color: '#fff8dc', glow: '#5fe37f' });
+      this.effects.push({ type: 'lightning', life: 0.16, maxLife: 0.16, from: { x: anchor.x, y: anchor.y, h: 1.2 }, to: { x: target.x, y: target.y, h: 0.3 }, color: '#fff8dc', glow: '#5fe37f' });
       this.effects.push({ type: 'flash', life: 0.18, maxLife: 0.18, x: target.x, y: target.y, r: 16, color: '#5fe37f' });
 
       let chain = null, chainDist = cfg.chainRange;
       for (const e of this.enemies) {
         if (e === target || e.dead || e.reachedEnd) continue;
-        const d = Math.hypot(e.x - target.x, e.y - target.y);
+        const d = PATH.dist(e.x, e.y, target.x, target.y);
         if (d <= chainDist) { chainDist = d; chain = e; }
       }
       if (chain) {
         chain.takeDamage(damage * cfg.chainFalloff);
         chain.applySlow(cfg.slow * 0.7, cfg.slowDuration * 0.7);
-        this.effects.push({ type: 'lightning', life: 0.16, maxLife: 0.16, points: jaggedPoints(target.x, target.y, chain.x, chain.y, 5, 12), color: '#fff8dc', glow: '#5fe37f' });
+        this.effects.push({ type: 'lightning', life: 0.16, maxLife: 0.16, from: { x: target.x, y: target.y, h: 0.3 }, to: { x: chain.x, y: chain.y, h: 0.3 }, color: '#fff8dc', glow: '#5fe37f' });
         this.effects.push({ type: 'flash', life: 0.18, maxLife: 0.18, x: chain.x, y: chain.y, r: 12, color: '#5fe37f' });
       }
     },
@@ -418,8 +420,9 @@
           const amount = CFG.CEO.incomeByState[this.ceoStateIndex];
           if (amount > 0) {
             const anchor = PATH.ceoAnchor;
-            this.addBudget(amount, anchor.x, anchor.y - 26);
-            this.effects.push({ type: 'floatText', x: anchor.x, y: anchor.y - 50, life: 1.1, maxLife: 1.1, text: '+' + window.Game.fmt(amount), color: '#5fe37f' });
+            this.addBudget(amount, anchor.x, anchor.y);
+            this.emit('coins', { x: anchor.x, y: anchor.y, h: 1.2, n: 5 });
+            this.effects.push({ type: 'floatText', x: anchor.x, y: anchor.y, h: 1.7, life: 1.1, maxLife: 1.1, text: '+' + window.Game.fmt(amount), color: '#5fe37f' });
           }
         }
       } else {
@@ -447,24 +450,11 @@
 
     bindInput() {
       const Camera = window.Game.Camera;
-      // World-space (post-camera) coords — hitTest/screenToCell keep
-      // operating in world-pixel space exactly as before this file gained
-      // a camera at all.
-      const toCanvasXY = (e) => {
-        const rect = canvas.getBoundingClientRect();
-        const sx = (e.clientX - rect.left) * (canvas.width / rect.width);
-        const sy = (e.clientY - rect.top) * (canvas.height / rect.height);
-        return Camera.screenToWorld(sx, sy);
-      };
-      // Screen-space (pre-camera) coords — only used for gesture bookkeeping
-      // (drag-distance thresholds, pinch distance/midpoint, wheel anchor),
-      // never fed into hitTest.
+      // Pointer position in CSS pixels relative to the canvas — the space the
+      // camera, hitTest and all gesture bookkeeping share.
       const toScreenXY = (e) => {
         const rect = canvas.getBoundingClientRect();
-        return {
-          x: (e.clientX - rect.left) * (canvas.width / rect.width),
-          y: (e.clientY - rect.top) * (canvas.height / rect.height)
-        };
+        return { x: e.clientX - rect.left, y: e.clientY - rect.top };
       };
 
       const runTap = (x, y) => {
@@ -526,9 +516,11 @@
 
       canvas.addEventListener('pointerdown', (e) => {
         if (this.state !== 'playing') return;
-        if (e.pointerType === 'mouse' && e.button !== 0) return; // left-click/touch/pen only
+        // Left mouse/touch/pen taps and pans; the right button orbits.
+        const orbit = e.pointerType === 'mouse' && e.button === 2;
+        if (e.pointerType === 'mouse' && e.button !== 0 && !orbit) return;
         const s = toScreenXY(e);
-        activePointers.set(e.pointerId, { startX: s.x, startY: s.y, lastX: s.x, lastY: s.y, moved: false });
+        activePointers.set(e.pointerId, { startX: s.x, startY: s.y, lastX: s.x, lastY: s.y, moved: false, orbit });
         if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
         if (activePointers.size === 2) {
           const [a, b] = [...activePointers.values()];
@@ -542,7 +534,7 @@
         const p = activePointers.get(e.pointerId);
         if (!p) {
           // No button/touch down — plain hover, unchanged from before.
-          const { x, y } = toCanvasXY(e);
+          const { x, y } = toScreenXY(e);
           const hit = this.hitTest(x, y);
           this.hoverTarget = hit;
           canvas.style.cursor = hit ? 'pointer' : 'default';
@@ -577,19 +569,21 @@
           this.hoverTarget = null;
         }
         p.lastX = s.x; p.lastY = s.y;
-        if (p.moved) Camera.panBy(dx, dy);
+        if (p.orbit) Camera.rotateBy(-dx * 0.006, dy * 0.004);
+        else if (p.moved) Camera.panBy(dx, dy);
       });
 
       const endPointer = (e, allowTap) => {
         const p = activePointers.get(e.pointerId);
         activePointers.delete(e.pointerId);
         if (activePointers.size < 2) pinchStartDist = null;
-        if (allowTap && p && !p.moved && this.state === 'playing') {
-          const { x, y } = toCanvasXY(e);
+        if (allowTap && p && !p.moved && !p.orbit && this.state === 'playing') {
+          const { x, y } = toScreenXY(e);
           runTap(x, y);
         }
       };
       canvas.addEventListener('pointerup', (e) => endPointer(e, true));
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
       canvas.addEventListener('pointercancel', (e) => endPointer(e, false));
 
       canvas.addEventListener('pointerleave', () => {
@@ -682,9 +676,8 @@
     // re-derive here anymore. Still closes any open desk/upgrade popup
     // since its on-screen anchor just moved.
     handleResize() {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
-      window.Game.Camera.onResize(canvas.width, canvas.height);
+      window.Game.Camera.onResize(window.innerWidth, window.innerHeight);
+      this.emit('resize');
       this.selectedTower = null; window.Game.UI.updateUpgradePanel();
       this.pendingHireDesk = null; window.Game.UI.showHirePanel(null);
     },
@@ -721,58 +714,39 @@
 
     // Single source of truth for "what's under this screen point" — shared
     // by click handling and hover tracking so the cursor/highlight always
-    // agree exactly with what a click would do. Precedence: an existing
-    // tower (own hit radius, then falling back to desk-cell occupancy for
-    // clicks that land near a tile edge) beats the empty coffee spot, which
-    // beats an empty desk.
-    hitTest(x, y) {
-      const zoom = window.Game.Camera.zoom;
-      // Character/desk/coffee sprites are drawn tall and anchored at their
-      // FEET (near the tile's own ground point), extending far upward from
-      // there (~80-96px) — a hit test centered on the ground point alone
-      // badly undershoots the visible sprite, especially near the head/top,
-      // which is exactly where people intuitively click. An ellipse offset
-      // upward toward the sprite's visual center, taller than it is wide,
-      // matches what's actually on screen far better than a small centered
-      // circle did. Kept in constant SCREEN space (divided by zoom) so it
-      // doesn't shrink to unusable once the camera zooms out on a phone.
-      const RX = 32 / zoom, RY = 55 / zoom, LIFT = 30 / zoom;
-      const inSpriteHitbox = (cx, cy) => {
-        const dx = (x - cx) / RX, dy = (y - (cy - LIFT)) / RY;
-        return dx * dx + dy * dy < 1;
+    // agree exactly with what a click would do. Works in screen pixels: each
+    // clickable thing is projected through the camera and given an upright
+    // ellipse around its body, never smaller than a fingertip; the closest
+    // match wins. Clicks that miss every body fall back to the deck cell.
+    hitTest(sx, sy) {
+      const Camera = window.Game.Camera, basis = Camera.basis();
+      let best = null, bestScore = 1;
+      const consider = (x, y, halfW, height, hit) => {
+        const g = PATH.toBoard(x, y), c = Camera.project(g.x, height / 2, g.z, basis);
+        const px = Camera.viewportH / (2 * basis.tanY * c.w); // pixels per board unit there
+        const dx = (sx - c.x) / Math.max(20, halfW * px), dy = (sy - c.y) / Math.max(24, height * 0.62 * px);
+        const score = dx * dx + dy * dy;
+        if (score < bestScore) { bestScore = score; best = hit; }
       };
-
-      // The CEO is checked first — clicking him opens his 3-ability menu
-      // (see runTap below), the deliberate replacement for a HUD button so
-      // the abilities feel like they come from him, styled like the
-      // existing hire/upgrade popups rather than a persistent HUD control.
+      const cs = CFG.COFFEE_SPOT;
       const anchor = PATH.ceoAnchor;
-      if (inSpriteHitbox(anchor.x, anchor.y)) return { type: 'ceo' };
-
-      const hitTower = this.towers.find(t => inSpriteHitbox(t.x, t.y));
-      if (hitTower) return { type: 'tower', tower: hitTower };
-
-      // Same generous hitbox for empty desks/coffee spot — their sprites are
-      // just as tall, checked before falling back to strict tile membership.
+      consider(anchor.x, anchor.y, 0.55, 1.3, { type: 'ceo' });
+      for (const t of this.towers) consider(t.x, t.y, 0.55, 1.1, { type: 'tower', tower: t });
       for (const d of CFG.DESK_POSITIONS) {
         if (this.towerAt(d.col, d.row)) continue;
         const c = PATH.cellCenter(d.col, d.row);
-        if (inSpriteHitbox(c.x, c.y)) return { type: 'desk', desk: d };
+        consider(c.x, c.y, 0.5, 1, { type: 'desk', desk: d });
       }
-      const cs = CFG.COFFEE_SPOT;
       if (!this.towerAt(cs.col, cs.row)) {
-        const cc = PATH.cellCenter(cs.col, cs.row);
-        if (inSpriteHitbox(cc.x, cc.y)) return { type: 'coffee' };
+        const c = PATH.cellCenter(cs.col, cs.row);
+        consider(c.x, c.y, 0.5, 1, { type: 'coffee' });
       }
+      if (best) return best;
 
-      // Fallback: strict tile membership, for clicks the generous hitbox
-      // above doesn't cover (e.g. the wide lower corners of a tile diamond).
-      const cell = PATH.screenToCell(x, y);
+      const w = Camera.screenToWorld(sx, sy), cell = PATH.screenToCell(w.x, w.y);
       const occupied = this.towerAt(cell.col, cell.row);
       if (occupied) return { type: 'tower', tower: occupied };
-
       if (cell.col === cs.col && cell.row === cs.row) return { type: 'coffee' };
-
       const desk = CFG.DESK_POSITIONS.find(d => d.col === cell.col && d.row === cell.row);
       return desk ? { type: 'desk', desk } : null;
     },
@@ -794,6 +768,7 @@
       this.towers.push(new Tower(type, col, row, center));
       window.Game.Audio.place();
       this.spawnParticles(center.x, center.y, def.glow, 10, 70);
+      this.emit('hire', { x: center.x, y: center.y, tower: this.towers[this.towers.length - 1] });
       this.pendingHireDesk = null;
       window.Game.UI.showHirePanel(null);
       if (type === 'coffee') {
@@ -809,7 +784,8 @@
       this.budget -= cost;
       tower.upgrade();
       window.Game.Audio.promote();
-      this.spawnParticles(tower.x, tower.y - 20, tower.def.glow, 16, 90);
+      this.spawnParticles(tower.x, tower.y, tower.def.glow, 16, 90);
+      this.emit('promote', { x: tower.x, y: tower.y, tower });
       window.Game.UI.updateUpgradePanel();
     },
 
@@ -833,9 +809,9 @@
       this.towers = this.towers.filter(t => t !== tower);
       this.selectedTower = null;
       window.Game.Audio.payday();
-      this.spawnParticles(tower.x, tower.y - 10, '#ff6b6b', 10, 70);
+      this.spawnParticles(tower.x, tower.y, '#ff6b6b', 10, 70);
       if (severance > 0) {
-        this.effects.push({ type: 'floatText', x: tower.x, y: tower.y - 50, life: 1.1, maxLife: 1.1, text: '-' + window.Game.fmt(severance), color: '#ff6b6b' });
+        this.effects.push({ type: 'floatText', x: tower.x, y: tower.y, h: 1.5, life: 1.1, maxLife: 1.1, text: '-' + window.Game.fmt(severance), color: '#ff6b6b' });
       }
       window.Game.UI.updateUpgradePanel();
       const message = tower.type === 'coffee'
@@ -888,7 +864,7 @@
         const travel = 0.3 + Math.min(0.5, dist / 900);
         this.effects.push({
           type: 'coffeeFly', life: travel, maxLife: travel,
-          x: coffeeTower.x, y: coffeeTower.y - 20, targetX: t.x, targetY: t.y - 20
+          x: coffeeTower.x, y: coffeeTower.y, targetX: t.x, targetY: t.y
         });
       }
     },
@@ -898,7 +874,7 @@
       this.budget += amount;
       this.stats.income += amount;
       window.Game.Audio.budgetGain();
-      if (x !== undefined) this.spawnParticles(x, y, '#f2c94c', 6, 50);
+      if (x !== undefined) this.spawnParticles(x, y, '#ffc532', 4, 50);
     },
     stealBudget(pct) {
       const lost = Math.round(this.budget * pct);
@@ -914,8 +890,8 @@
       const v = eligible[Math.floor(Math.random() * eligible.length)];
       v.stunTimer = Math.max(v.stunTimer || 0, ms);
       window.Game.Audio.stun();
-      this.spawnParticles(v.x, v.y - 10, '#ff9d3d', 8, 60);
-      window.Game.UI.showToast(`Incident! ${v.def.name} is firefighting for ${Math.round(ms / 1000)}s (stunned, grayed out).`);
+      this.spawnParticles(v.x, v.y, '#ff9d3d', 8, 60);
+      window.Game.UI.showToast(`Incident! ${v.def.name} is firefighting for ${Math.round(ms / 1000)}s (stunned).`);
     },
     // A leaked enemy costs Budget directly — the sole consequence now that
     // there's no separate Users pool. Going negative doesn't end the run on
@@ -925,9 +901,10 @@
       this.budget -= enemy.leakCost;
       this.stats.lost += enemy.leakCost;
       window.Game.Audio.leak();
+      this.emit('leak', enemy);
       this.shakeTimer = Math.max(this.shakeTimer, 0.25);
       this.spawnParticles(enemy.x, enemy.y, '#ff6b6b', 10, 80);
-      this.effects.push({ type: 'floatText', x: enemy.x, y: enemy.y - 20, life: 1.1, maxLife: 1.1, text: '-' + window.Game.fmt(enemy.leakCost), color: '#ff6b6b' });
+      this.effects.push({ type: 'floatText', x: enemy.x, y: enemy.y, h: 1.9, life: 1.1, maxLife: 1.1, text: '-' + window.Game.fmt(enemy.leakCost), color: '#ff6b6b' });
       if (enemy.type === 'competitor') this.stealBudget(def.budgetStealPct || 0);
       if (enemy.type === 'incident') this.stunRandomTeammate(def.stunMs || 0);
     },
@@ -943,7 +920,7 @@
         window.Game.Audio.payday();
         for (const t of this.towers) {
           const s = t.salary;
-          if (s > 0) this.effects.push({ type: 'floatText', x: t.x, y: t.y - 50, life: 1.1, maxLife: 1.1, text: '-' + window.Game.fmt(s), color: '#ff6b6b' });
+          if (s > 0) this.effects.push({ type: 'floatText', x: t.x, y: t.y, h: 1.5, life: 1.1, maxLife: 1.1, text: '-' + window.Game.fmt(s), color: '#ff6b6b' });
         }
       }
     },
@@ -969,20 +946,24 @@
     },
     spawnBigPayday(amount) {
       this.effects.push({
-        type: 'bigPayday', x: canvas.width / 2, y: canvas.height / 2,
-        life: 2.4, maxLife: 2.4, text: '+' + window.Game.fmt(amount)
+        type: 'bigPayday', life: 2.4, maxLife: 2.4, text: '+' + window.Game.fmt(amount)
       });
+      this.emit('funding', { amount });
     },
 
+    // Little tumbling cubes: x/y move in pixel space, h is height above the
+    // deck in board units and falls under gravity.
     spawnParticles(x, y, color, n, speed) {
       for (let i = 0; i < n; i++) {
         const a = Math.random() * Math.PI * 2;
-        const s = (speed || 60) * (0.5 + Math.random() * 0.7);
-        this.particles.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5, maxLife: 0.5, color });
+        const s = (speed || 60) * (0.5 + Math.random() * 0.9);
+        const life = 0.5 + Math.random() * 0.45;
+        this.particles.push({ x, y, h: 0.3, vx: Math.cos(a) * s, vy: Math.sin(a) * s * 0.7, vh: 1.6 + Math.random() * 2.4, life, maxLife: life, color, size: 0.035 + Math.random() * 0.045 });
       }
     },
     spawnRing(x, y, maxRadius, color) {
       this.effects.push({ type: 'ring', x, y, maxRadius, life: 0.35, maxLife: 0.35, color });
+      this.emit('boom', { x, y, radius: maxRadius, color });
     },
     shake(amount) { this.shakeTimer = Math.max(this.shakeTimer, amount); },
 
@@ -1175,7 +1156,8 @@
 
       for (const e of this.enemies) {
         if (e.dead) {
-          this.addBudget(e.bounty, e.x, e.y - 10);
+          this.addBudget(e.bounty, e.x, e.y);
+          this.emit('kill', e);
           this.stats.kills++;
           window.Game.Audio.death();
           this.spawnParticles(e.x, e.y, e.glow, 10, 90);
@@ -1186,7 +1168,9 @@
       for (const p of this.particles) {
         p.life -= dt;
         p.x += p.vx * dt; p.y += p.vy * dt;
-        p.vx *= 0.92; p.vy *= 0.92;
+        p.vx *= 0.96; p.vy *= 0.96;
+        p.vh -= 9 * dt; p.h += p.vh * dt;
+        if (p.h < 0.04) { p.h = 0.04; p.vh *= -0.45; }
       }
       this.particles = this.particles.filter(p => p.life > 0);
 
@@ -1231,363 +1215,9 @@
       window.Game.UI.updateHUD();
     },
 
-    // The machine hands out coffees to random recipients elsewhere on the
-    // board rather than boosting a fixed area, so a big catchment circle
-    // around it would be misleading — just a tight ambient glow on the
-    // machine itself to read as "running/brewing."
-    drawAuraCircles(ctx) {
-      const t = this.gameTime;
-      for (const tower of this.towers) {
-        if (tower.type !== 'coffee' || tower.stunTimer > 0) continue;
-        const pulse = 0.7 + Math.sin(t * 1.6) * 0.3;
-        ctx.save();
-        const g = ctx.createRadialGradient(tower.x, tower.y, 0, tower.x, tower.y, 36);
-        g.addColorStop(0, `rgba(176,131,240,${0.22 * pulse})`);
-        g.addColorStop(1, 'rgba(176,131,240,0)');
-        ctx.fillStyle = g;
-        ctx.beginPath(); ctx.arc(tower.x, tower.y, 36, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      }
-    },
-
-    // The CEO's "Distribute Bonuses" buff — a small "$" badge hovering
-    // over every hired tower (except the coffee machine — see useCeoBonuses)
-    // for its duration, same marker style the empty-desk "+" affordance
-    // already uses (see drawDesks).
-    drawBonusMarkers(ctx) {
-      if (this.ceoBonusesTimer <= 0) return;
-      const t = this.gameTime;
-      for (const tower of this.towers) {
-        if (tower.type === 'coffee') continue;
-        const pulse = 0.7 + Math.sin(t * 2.2 + tower.x * 0.01) * 0.3;
-        const markerY = tower.y - 70;
-        ctx.save();
-        ctx.shadowColor = '#5fe37f'; ctx.shadowBlur = 8 * pulse;
-        ctx.fillStyle = 'rgba(95,227,127,0.9)';
-        ctx.beginPath(); ctx.arc(tower.x, markerY, 7, 0, Math.PI * 2); ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = '#08150e';
-        ctx.font = 'bold 10px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText('$', tower.x, markerY + 1);
-        ctx.restore();
-      }
-    },
-
-    // The same real coffee-cup art already used as the CEO's own "Growing"
-    // wealth-tier decoration (see path.js's CEO_PROP_KEYS) — reused here
-    // rather than a thin procedural silhouette, which read as too faint/
-    // hard-to-notice at real display size. Shared by the flying
-    // 'coffeeFly' effect (drawEffects) and the persistent per-recipient
-    // marker (drawCoffeeMarkers) below so both use the exact same art.
-    // Falls back to a small procedural cup only if that art hasn't loaded.
-    drawCoffeeCup(ctx, x, y, scale) {
-      const img = window.Game.Assets.get('prop_ceo_coffee');
-      if (img) {
-        const h = 30 * scale;
-        const w = h * (img.naturalWidth / img.naturalHeight);
-        ctx.drawImage(img, x - w / 2, y - h / 2, w, h);
-        return;
-      }
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.scale(scale, scale);
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(-3, -9); ctx.quadraticCurveTo(-5, -14, -3, -17);
-      ctx.moveTo(2, -9); ctx.quadraticCurveTo(0, -14, 2, -17);
-      ctx.stroke();
-      ctx.fillStyle = '#caa06a';
-      ctx.beginPath();
-      ctx.moveTo(-6, -7); ctx.lineTo(6, -7); ctx.lineTo(5, 4);
-      ctx.quadraticCurveTo(0, 7, -5, 4);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#caa06a'; ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(7, -2, 3, -Math.PI * 0.5, Math.PI * 0.5); ctx.stroke();
-      ctx.restore();
-    },
-
-    // The coffee machine's personal buff — a small cup icon hovering over
-    // each currently-buffed recipient, same marker convention
-    // drawBonusMarkers uses for the CEO's Distribute Bonuses badge, just
-    // per-tower (coffeeBuffTimer) instead of one shared timer.
-    drawCoffeeMarkers(ctx) {
-      const t = this.gameTime;
-      for (const tower of this.towers) {
-        if (tower.coffeeBuffTimer <= 0) continue;
-        const pulse = 0.8 + Math.sin(t * 2.4 + tower.x * 0.01) * 0.2;
-        // Stacked well above the "$" bonus badge's y-70 (not just matching
-        // it) — the two can be active on the same tower at once, and
-        // sitting at nearly the same height visually merged them into one
-        // unreadable blob right over the character's face.
-        this.drawCoffeeCup(ctx, tower.x, tower.y - 92, pulse);
-      }
-    },
-
-    // Empty desks + the Coffee Machine spot render here (not in path.js's
-    // background) since "occupied or not" is live game state — an occupied
-    // desk just shows nothing here and the tower itself draws over it in
-    // the normal depth-sorted pass below.
-    drawDesks(ctx) {
-      const t = this.gameTime;
-      const Assets = window.Game.Assets;
-      const deskSprite = Assets.get('prop_desk_empty');
-      const hover = this.hoverTarget;
-      for (const d of CFG.DESK_POSITIONS) {
-        if (this.towers.some(tw => tw.col === d.col && tw.row === d.row)) continue;
-        const c = PATH.cellCenter(d.col, d.row);
-        const pulse = 0.5 + Math.sin(t * 2 + d.col * 3 + d.row * 5) * 0.2;
-        const isHovered = hover && hover.type === 'desk' && hover.desk.col === d.col && hover.desk.row === d.row;
-        const hoverMult = isHovered ? 1.12 : 1;
-        ctx.save();
-        ctx.translate(c.x, c.y);
-        if (isHovered) { ctx.shadowColor = '#ffffff'; ctx.shadowBlur = 16; }
-        let markerY = -12;
-        if (deskSprite) {
-          const h = 72 * hoverMult, w = h * (deskSprite.naturalWidth / deskSprite.naturalHeight);
-          // Source art faces the opposite way from the seated-teammate art
-          // (chair top-left vs. bottom-right) — mirrored to match so an
-          // empty desk doesn't visibly "turn around" once someone's hired.
-          ctx.save();
-          ctx.scale(-1, 1);
-          ctx.drawImage(deskSprite, -w / 2, 14 - h, w, h);
-          ctx.restore();
-          markerY = 14 - h - 6;
-        } else {
-          ctx.fillStyle = 'rgba(0,0,0,0.22)';
-          ctx.beginPath(); ctx.ellipse(0, 10, 20, 7, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#9c7a52';
-          ctx.fillRect(-16, -4, 32, 10);
-          ctx.fillStyle = '#6b4f30';
-          ctx.fillRect(-15, 5, 4, 8); ctx.fillRect(11, 5, 4, 8);
-        }
-        ctx.shadowBlur = 0;
-        ctx.shadowColor = '#39ff88'; ctx.shadowBlur = 10 * pulse;
-        ctx.fillStyle = `rgba(57,255,136,${0.5 + pulse * 0.35})`;
-        ctx.beginPath(); ctx.arc(0, markerY, 7, 0, Math.PI * 2); ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = '#08150e';
-        ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText('+', 0, markerY + 1);
-        ctx.restore();
-      }
-
-      // Same "+" pulsing marker as an empty desk (no floating price tag) —
-      // the coffee spot now opens a confirm-to-hire panel just like a desk
-      // does, instead of hiring instantly, so it gets the identical
-      // no-cost-shown-on-canvas treatment.
-      const cs = CFG.COFFEE_SPOT;
-      if (!this.towers.some(tw => tw.col === cs.col && tw.row === cs.row)) {
-        const c = PATH.cellCenter(cs.col, cs.row);
-        const coffeeSprite = Assets.get('prop_coffee_broken');
-        const coffeeHovered = hover && hover.type === 'coffee';
-        const coffeeMult = coffeeHovered ? 1.12 : 1;
-        const coffeePulse = 0.5 + Math.sin(t * 2 + cs.col * 3 + cs.row * 5) * 0.2;
-        ctx.save();
-        ctx.translate(c.x, c.y);
-        if (coffeeHovered) { ctx.shadowColor = '#ffffff'; ctx.shadowBlur = 16; }
-        let markerY = -12;
-        if (coffeeSprite) {
-          const h = 78 * coffeeMult, w = h * (coffeeSprite.naturalWidth / coffeeSprite.naturalHeight);
-          ctx.drawImage(coffeeSprite, -w / 2, 14 - h, w, h);
-          markerY = 14 - h - 6;
-          ctx.shadowBlur = 0;
-        } else {
-          ctx.fillStyle = 'rgba(0,0,0,0.25)';
-          ctx.beginPath(); ctx.ellipse(0, 10, 18, 6, 0, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#2c2a28';
-          ctx.fillRect(-12, -30, 24, 34);
-          if (Math.sin(t * 8) > 0.6) {
-            ctx.strokeStyle = '#ffe27a'; ctx.lineWidth = 1.5;
-            ctx.shadowColor = '#ffe27a'; ctx.shadowBlur = 8;
-            ctx.beginPath(); ctx.moveTo(8, -26); ctx.lineTo(14, -20); ctx.lineTo(9, -18); ctx.lineTo(15, -12); ctx.stroke();
-            ctx.shadowBlur = 0;
-          }
-        }
-        ctx.shadowBlur = 0;
-        ctx.shadowColor = '#39ff88'; ctx.shadowBlur = 10 * coffeePulse;
-        ctx.fillStyle = `rgba(57,255,136,${0.5 + coffeePulse * 0.35})`;
-        ctx.beginPath(); ctx.arc(0, markerY, 7, 0, Math.PI * 2); ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = '#08150e';
-        ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText('+', 0, markerY + 1);
-        ctx.restore();
-      }
-    },
-
-    drawEffects() {
-      for (const fx of this.effects) {
-        if (fx.type === 'bigPayday') continue; // drawn in drawScreenEffects instead — see there
-        const a = Math.max(0, fx.life / fx.maxLife);
-        ctx.save();
-        ctx.globalAlpha = a;
-        if (fx.type === 'lightning') {
-          strokeGlowPath(ctx, fx.points, fx.color, fx.glow, 2.4);
-        } else if (fx.type === 'flash') {
-          ctx.shadowColor = fx.color; ctx.shadowBlur = 20;
-          const g = ctx.createRadialGradient(fx.x, fx.y, 0, fx.x, fx.y, fx.r);
-          g.addColorStop(0, '#ffffff'); g.addColorStop(1, 'rgba(255,255,255,0)');
-          ctx.fillStyle = g;
-          ctx.beginPath(); ctx.arc(fx.x, fx.y, fx.r, 0, Math.PI * 2); ctx.fill();
-        } else if (fx.type === 'ring') {
-          const r = fx.maxRadius * (1 - a) + fx.maxRadius * 0.15;
-          ctx.strokeStyle = fx.color;
-          ctx.shadowColor = fx.color; ctx.shadowBlur = 14;
-          ctx.lineWidth = 4 * a + 1;
-          ctx.beginPath(); ctx.arc(fx.x, fx.y, r, 0, Math.PI * 2); ctx.stroke();
-        } else if (fx.type === 'floatText') {
-          // GTA-pickup styling: bold outlined text with a quick pop-in scale.
-          const riseY = fx.y - (1 - a) * 34;
-          const popT = Math.min(1, (fx.maxLife - fx.life) / 0.15);
-          const scale = 1 + (1 - popT) * 0.35;
-          ctx.translate(fx.x, riseY);
-          ctx.scale(scale, scale);
-          ctx.font = 'bold 16px "Arial Black", Arial, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-          ctx.strokeText(fx.text, 0, 0);
-          ctx.shadowColor = fx.color; ctx.shadowBlur = 8;
-          ctx.fillStyle = fx.color;
-          ctx.fillText(fx.text, 0, 0);
-        } else if (fx.type === 'cashFly') {
-          // A "$" traveling from the CEO to a tower (Distribute Bonuses) —
-          // straight-line lerp with a small arc lift, same spirit as
-          // Projectile's 'lob' kind arcing toward its target.
-          const progress = 1 - a;
-          const x = fx.x + (fx.targetX - fx.x) * progress;
-          const y = fx.y + (fx.targetY - fx.y) * progress - Math.sin(Math.PI * progress) * 40;
-          ctx.translate(x, y);
-          ctx.font = 'bold 15px "Arial Black", Arial, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.lineWidth = 2.5;
-          ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-          ctx.strokeText('$', 0, 0);
-          ctx.shadowColor = '#5fe37f'; ctx.shadowBlur = 8;
-          ctx.fillStyle = '#5fe37f';
-          ctx.fillText('$', 0, 0);
-        } else if (fx.type === 'coffeeFly') {
-          // A coffee cup traveling from the machine to its recipient — same
-          // lerp-with-arc-lift shape as cashFly above, just a drawn cup
-          // instead of a "$" glyph (see drawCoffeeCup).
-          const progress = 1 - a;
-          const x = fx.x + (fx.targetX - fx.x) * progress;
-          const y = fx.y + (fx.targetY - fx.y) * progress - Math.sin(Math.PI * progress) * 40;
-          this.drawCoffeeCup(ctx, x, y, 1);
-        }
-        ctx.restore();
-      }
-    },
-
-    // bigPayday is authored in raw viewport coordinates (dead center of the
-    // screen, always — see below) rather than world coordinates, so unlike
-    // every other effect it must draw OUTSIDE the camera transform. render()
-    // calls this after ctx.restore(), once the camera transform is gone.
-    drawScreenEffects() {
-      for (const fx of this.effects) {
-        if (fx.type !== 'bigPayday') continue;
-        const a = Math.max(0, fx.life / fx.maxLife);
-        ctx.save();
-        ctx.globalAlpha = a;
-        // A big funding injection landing (stage close / Scale-Up
-        // milestone) is a bigger deal than a per-tower pickup — dead
-        // center of the screen, large, and drifting up slowly as it fades
-        // rather than the quick small pop-up used for per-tower amounts.
-        const riseY = fx.y - (1 - a) * 70;
-        const popT = Math.min(1, (fx.maxLife - fx.life) / 0.25);
-        const scale = 0.85 + popT * 0.15;
-        ctx.translate(fx.x, riseY);
-        ctx.scale(scale, scale);
-        ctx.font = 'bold 64px "Arial Black", Arial, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.lineWidth = 6;
-        ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-        ctx.strokeText(fx.text, 0, 0);
-        const color = fx.color || '#39ff88';
-        ctx.shadowColor = color; ctx.shadowBlur = 28;
-        ctx.fillStyle = color;
-        ctx.fillText(fx.text, 0, 0);
-        ctx.restore();
-      }
-    },
-
+    // All drawing lives in js/view.js; the simulation never looks at it.
     render() {
-      ctx.save();
-      if (this.shakeTimer > 0 && this.state === 'playing') {
-        const mag = this.shakeTimer * 18;
-        // Screen-space shake, applied BEFORE the camera transform below —
-        // if it were applied after, its visual magnitude would get scaled
-        // by zoom (invisible zoomed-out on a phone, huge zoomed-in).
-        ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
-      }
-      window.Game.Camera.applyTransform(ctx);
-      PATH.drawBackground(ctx);
-      this.drawAuraCircles(ctx);
-      this.drawDesks(ctx);
-
-      const hoveredTower = this.hoverTarget && this.hoverTarget.type === 'tower' ? this.hoverTarget.tower : null;
-      for (const t of this.towers) t.hovered = t === hoveredTower;
-
-      // Painter's algorithm: towers and enemies must draw back-to-front by
-      // screen-Y for the isometric board to occlude correctly (a teammate
-      // "in front" needs to overlap one "behind" them as enemies walk past).
-      const depthSorted = this.towers.concat(this.enemies).sort((a, b) => a.y - b.y);
-      for (const obj of depthSorted) obj.draw(ctx);
-
-      // Floating badges (bonuses "$" / coffee cup) draw AFTER every tower's
-      // own sprite, not before — some roles' art reaches high enough above
-      // their anchor point to otherwise paint over a badge drawn earlier in
-      // the painter's-algorithm pass (a code-review catch: QA/PM specifically
-      // were being covered when this used to run before drawDesks above).
-      this.drawBonusMarkers(ctx);
-      this.drawCoffeeMarkers(ctx);
-
-      if (this.ceoRangePreview) {
-        const anchor = PATH.ceoAnchor;
-        const range = CFG.CEO.abilities.fixBugs.rangeByState[this.ceoStateIndex];
-        ctx.save();
-        // A plain low-alpha stroke (matching the selected-tower range ring's
-        // styling) read as basically invisible against this board's busy
-        // wood/path art at real display size — a glow + higher contrast is
-        // needed for a hover preview to actually read as "here's the range."
-        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-        ctx.lineWidth = 2;
-        ctx.shadowColor = '#ffffff'; ctx.shadowBlur = 10;
-        ctx.setLineDash([6, 6]);
-        ctx.beginPath(); ctx.arc(anchor.x, anchor.y, range, 0, Math.PI * 2); ctx.stroke();
-        ctx.restore();
-      }
-
-      for (const p of this.projectiles) p.draw(ctx);
-      this.drawEffects();
-      for (const p of this.particles) {
-        ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
-        ctx.fillStyle = p.color;
-        ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, Math.PI * 2); ctx.fill();
-        ctx.globalAlpha = 1;
-      }
-
-      if (this.selectedTower) {
-        const st = this.selectedTower;
-        const pulse = 3 + Math.sin(this.gameTime * 5) * 2;
-        ctx.strokeStyle = '#ffffff';
-        ctx.setLineDash([5, 5]);
-        ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.arc(st.x, st.y, 28 + pulse, 0, Math.PI * 2); ctx.stroke();
-        ctx.setLineDash([]);
-        // Coffee has no range ring — it hands coffees to random towers
-        // anywhere on the board, not a fixed catchment area, so there's no
-        // distance to visualize.
-        if (st.range) {
-          ctx.strokeStyle = 'rgba(255,255,255,0.25)';
-          ctx.beginPath(); ctx.arc(st.x, st.y, st.range, 0, Math.PI * 2); ctx.stroke();
-        }
-      }
-      ctx.restore();
-
-      this.drawScreenEffects();
+      if (window.Game.View) window.Game.View.render(this);
     },
 
     loop(ts) {
@@ -1597,12 +1227,12 @@
       this.render();
       if (this.selectedTower) {
         window.Game.UI.updateUpgradePanel();
-        window.Game.UI.positionUpgradePanel(this.selectedTower, canvas);
+        window.Game.UI.positionUpgradePanel(this.selectedTower);
       }
-      if (this.pendingHireDesk) window.Game.UI.refreshHirePanel();
+      if (this.pendingHireDesk) { window.Game.UI.refreshHirePanel(); window.Game.UI.positionHirePanel(this.pendingHireDesk); }
       if (this.ceoMenuOpen) {
         window.Game.UI.refreshCeoAbilityPanel();
-        window.Game.UI.positionCeoAbilityPanel(canvas);
+        window.Game.UI.positionCeoAbilityPanel();
         // Auto-close once every cooldown is back at 0 — see
         // ceoMenuCastPending's own comment for why checking all 3
         // unconditionally is equivalent to "every ability actually cast

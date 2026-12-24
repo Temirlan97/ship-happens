@@ -5,7 +5,9 @@ describe('loadGame helper', () => {
   it('loads every real game script in dependency order with no throw', () => {
     const Game = loadGame();
     expect(Game.Config).toBeTruthy();
-    expect(Game.Assets).toBeTruthy();
+    expect(Game.GL).toBeTruthy();
+    expect(Game.Models).toBeTruthy();
+    expect(Game.View).toBeTruthy();
     expect(Game.Audio).toBeTruthy();
     expect(Game.Path).toBeTruthy();
     expect(Game.Entities).toBeTruthy();

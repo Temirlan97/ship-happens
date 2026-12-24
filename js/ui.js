@@ -7,6 +7,15 @@
 
   const el = (id) => document.getElementById(id);
 
+  // Puts a rendered 3D portrait (see View.icon) inside `node`. Without a view
+  // — in tests — the slot just stays empty.
+  function setShot(node, key) {
+    if (!window.Game.View) return;
+    const have = node.querySelector('canvas');
+    const c = window.Game.View.icon(key, have || undefined);
+    if (!have) node.appendChild(c);
+  }
+
   function init(coreRef) {
     core = coreRef;
     el('restartBtn').addEventListener('click', () => beginNewGame('restart'));
@@ -52,6 +61,7 @@
     el('ceoNameInput').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') tryConfirmIdentity(core.ceoGender);
     });
+    document.querySelectorAll('[data-shot]').forEach((n) => setShot(n, n.dataset.shot));
     renderTimeline();
     showScreen('menu');
     updateHUD();
@@ -82,13 +92,13 @@
   // players always know what's next and how far away it is.
   function renderTimeline() {
     const track = el('timelineTrack');
-    track.innerHTML = '<div id="timelineFill"></div>';
+    track.innerHTML = '<div id="timelineFill"></div><svg id="timelineShip" viewBox="0 0 34 26" aria-hidden="true"><path d="M2 14h30l-5 9H8z" fill="#ff5d4d" stroke="#17203f" stroke-width="3" stroke-linejoin="round"/><path d="M11 13V7h8v6" fill="#fff" stroke="#17203f" stroke-width="3" stroke-linejoin="round"/><path d="M22 12V4" stroke="#17203f" stroke-width="4" stroke-linecap="round"/></svg>';
     const maxSprint = CFG.FUNDING_STAGES[CFG.FUNDING_STAGES.length - 1].triggerSprint;
     CFG.FUNDING_STAGES.forEach((s) => {
       const pct = ((s.triggerSprint - 1) / (maxSprint - 1)) * 100;
       const dot = document.createElement('div');
       dot.className = 'timeline-stage';
-      dot.style.top = pct + '%';
+      dot.style.left = pct + '%';
       dot.dataset.key = s.key;
       dot.innerHTML = '<span class="timeline-dot"></span><span class="timeline-label">' + s.name + '</span>';
       track.appendChild(dot);
@@ -102,7 +112,9 @@
     const cur = Math.min(Math.max(0, w.displayWaveNumber), maxSprint);
     const pct = ((cur - 1) / (maxSprint - 1)) * 100;
     const fill = el('timelineFill');
-    if (fill) fill.style.height = Math.max(0, pct) + '%';
+    if (fill) fill.style.width = Math.max(0, pct) + '%';
+    const ship = el('timelineShip');
+    if (ship) ship.style.left = Math.max(0, pct) + '%';
     document.querySelectorAll('.timeline-stage').forEach((dot) => {
       const stage = CFG.FUNDING_STAGES.find((s) => s.key === dot.dataset.key);
       dot.classList.toggle('reached', w.displayWaveNumber >= stage.triggerSprint);
@@ -111,8 +123,8 @@
     const nextStage = CFG.FUNDING_STAGES[w.stageIndex + 1] || null;
     const remaining = nextStage ? nextStage.triggerSprint - w.displayWaveNumber : 0;
     el('timelineNext').textContent = nextStage
-      ? `Next: ${nextStage.name} in ${remaining} sprint${remaining === 1 ? '' : 's'}`
-      : 'Scale-Up — this is the endless grind now';
+      ? `${nextStage.name} in ${remaining} sprint${remaining === 1 ? '' : 's'}`
+      : 'Open ocean from here';
   }
 
   // The popup that opens when an empty desk (or the coffee spot) is
@@ -121,8 +133,11 @@
   // exact same confirm-before-hiring UI instead of hiring instantly.
   // Reuses the same `.card` styling the old toolbar used, just as a
   // floating popup instead of a docked bar.
+  const ROLE_BLURB = { engineer: 'Fast hits', sre: 'Hits groups', qa: 'Slows and chains', pm: 'Earns money', coffee: 'Boosts the crew' };
+
   function showHirePanel(desk, roles) {
     const panel = el('hirePanel');
+    if (core) core.hirePreview = null;
     if (!desk || !core) { panel.classList.add('hidden'); panel.innerHTML = ''; return; }
     const keys = roles || Object.keys(CFG.TOWER_TYPES).filter((k) => k !== 'coffee');
 
@@ -143,6 +158,7 @@
         ${lockHtml}
         <div class="card-icon"></div>
         <div class="card-name">${def.name}</div>
+        <div class="card-role">${ROLE_BLURB[key]}</div>
         <div class="card-cost">${window.Game.fmt(s.cost)}</div>
       `;
       // Set via the CSSOM (not an inline style="" attribute) so this stays
@@ -150,19 +166,35 @@
       // attributes are blocked by CSP, direct .style property writes aren't.
       btn.querySelector('.card-cooldown').style.height = (s.roleLocked ? 0 : s.cooldownFraction * 100) + '%';
       btn.querySelector('.card-cooldown-label').textContent = cooldownLabel(s);
-      btn.querySelector('.card-icon').style.backgroundImage = `url('assets/characters/${key}.png')`;
+      setShot(btn.querySelector('.card-icon'), key + '_1');
+      // Hovering a role shows how far they'd reach from this desk.
+      btn.addEventListener('pointerenter', () => { core.hirePreview = key; });
+      btn.addEventListener('pointerleave', () => { core.hirePreview = null; });
       btn.addEventListener('click', (e) => { e.stopPropagation(); core.hireAt(desk.col, desk.row, key); });
       panel.appendChild(btn);
     });
 
     panel.classList.remove('hidden');
-    const canvas = document.getElementById('gameCanvas');
+    positionHirePanel(desk);
+  }
+
+  // Floats `panel` above a spot on the deck (pixel-space x,y at `height`
+  // board units), flipping below or shifting sideways to stay on screen and
+  // clear of the HUD.
+  function anchorPanel(panel, x, y, height) {
+    const Camera = window.Game.Camera;
+    const p = Camera.worldToScreen(x, y, height), foot = Camera.worldToScreen(x, y, 0);
+    const w = panel.offsetWidth, h = panel.offsetHeight, W = Camera.viewportW, H = Camera.viewportH;
+    const left = Math.min(Math.max(p.x, w / 2 + 8), W - w / 2 - 8);
+    let top = p.y - 14 - h;
+    if (top < 8) top = foot.y + 40;
+    top = Math.max(8, Math.min(top, H - h - 8));
+    panel.style.left = left + 'px';
+    panel.style.top = top + 'px';
+  }
+  function positionHirePanel(desk) {
     const c = window.Game.Path.cellCenter(desk.col, desk.row);
-    const screenPt = window.Game.Camera.worldToScreen(c.x, c.y);
-    const scaleX = canvas.clientWidth / canvas.width;
-    const scaleY = canvas.clientHeight / canvas.height;
-    panel.style.left = (canvas.offsetLeft + screenPt.x * scaleX) + 'px';
-    panel.style.top = (canvas.offsetTop + screenPt.y * scaleY - 20) + 'px'; // CSS translate(-50%,-100%) anchors the panel above this point
+    anchorPanel(el('hirePanel'), c.x, c.y, 1.25);
   }
 
   function cardClassFor(s) {
@@ -212,13 +244,13 @@
   // sync manually since there's only 3 of these and they're unlikely to
   // change often; not worth deriving one list from the other.
   const CEO_ABILITIES = [
-    { key: 'allHands', name: 'All-Hands', icon: 'assets/enemies/bug.png', hotkey: 'Q', cast: (c) => c.useCeoAllHands() },
-    { key: 'bonuses', name: 'Distribute Bonuses', icon: 'assets/tiles/prop_ceo_coins.png', hotkey: 'W', cast: (c) => c.useCeoBonuses() },
+    { key: 'allHands', name: 'All-Hands', blurb: 'Strike every enemy', icon: 'allHands_1', hotkey: 'Q', cast: (c) => c.useCeoAllHands() },
+    { key: 'bonuses', name: 'Bonuses', blurb: 'Crew hits harder', icon: 'bonuses_1', hotkey: 'W', cast: (c) => c.useCeoBonuses() },
     // showsRange: hovering this card previews its range ring on the board
     // (Core.ceoRangePreview, drawn in game.js's render()) — the only one of
     // the 3 abilities with a fixed distance that's actually useful to see
     // before committing to a cast.
-    { key: 'fixBugs', name: 'Fix Bugs', icon: 'assets/characters/qa_4.png', hotkey: 'E', cast: (c) => c.useCeoFixBugs(), showsRange: true }
+    { key: 'fixBugs', name: 'Fix Bugs', blurb: 'Defend up close', icon: 'fixBugs_1', hotkey: 'E', cast: (c) => c.useCeoFixBugs(), showsRange: true }
   ];
 
   function showCeoAbilityPanel(open) {
@@ -243,10 +275,11 @@
         <div class="card-hotkey">${ability.hotkey}</div>
         <div class="card-icon"></div>
         <div class="card-name">${ability.name}</div>
+        <div class="card-role">${ability.blurb}</div>
       `;
       btn.querySelector('.card-cooldown').style.height = s.cooldownFraction * 100 + '%';
       btn.querySelector('.card-cooldown-label').textContent = cooldownLabel(s);
-      btn.querySelector('.card-icon').style.backgroundImage = `url('${ability.icon}')`;
+      setShot(btn.querySelector('.card-icon'), ability.icon);
       if (ability.showsRange) {
         btn.addEventListener('pointerenter', () => { core.ceoRangePreview = true; });
         btn.addEventListener('pointerleave', () => { core.ceoRangePreview = false; });
@@ -287,17 +320,11 @@
     });
   }
 
-  // Same world-to-screen positioning math positionUpgradePanel uses,
-  // anchored above the CEO instead of a selected tower.
-  function positionCeoAbilityPanel(canvas) {
+  function positionCeoAbilityPanel() {
     const panel = el('ceoAbilityPanel');
     if (panel.classList.contains('hidden') || !core) return;
     const anchor = window.Game.Path.ceoAnchor;
-    const screenPt = window.Game.Camera.worldToScreen(anchor.x, anchor.y);
-    const scaleX = canvas.clientWidth / canvas.width;
-    const scaleY = canvas.clientHeight / canvas.height;
-    panel.style.left = (canvas.offsetLeft + screenPt.x * scaleX) + 'px';
-    panel.style.top = (canvas.offsetTop + screenPt.y * scaleY - 20) + 'px';
+    anchorPanel(panel, anchor.x, anchor.y, 1.95);
   }
 
   function updateHUD() {
@@ -310,7 +337,7 @@
     const w = core.waves;
     el('stageLabel').textContent = w.stage.name;
     if (w.tier === 0) el('sprintValue').textContent = `${Math.max(0, w.displayWaveNumber)} / ${CFG.CAMPAIGN_SPRINTS}`;
-    else el('sprintValue').textContent = `${w.displayWaveNumber} · Scale-Up`;
+    else el('sprintValue').textContent = `Sprint ${w.displayWaveNumber}`;
 
     // Only relevant between sprints — while one is active there's nothing to
     // count down to, and the card was otherwise just sitting there partially
@@ -328,35 +355,39 @@
     }
 
     // The ability's ready/cooldown state is now shown as a label drawn
-    // directly above the CEO on the canvas (see path.js's drawCeo) — no HUD
+    // directly above the CEO on the canvas (see view.js) — no HUD
     // element for it, since clicking him is the trigger.
 
     const warn = el('paydayWarning');
     if (core.negativeBudgetTimer > 0) {
-      warn.textContent = `OUT OF MONEY — recover in ${Math.ceil(core.negativeBudgetTimer)}s or the company folds`;
+      warn.textContent = `Out of money! ${Math.ceil(core.negativeBudgetTimer)}s to get back above zero`;
       warn.classList.remove('hidden');
       warn.classList.add('crisis');
     } else {
       warn.classList.remove('crisis');
       const projected = core.projectedPayroll;
       if (!w.active && w.waveIndex >= 0 && core.budget - projected < 0) {
-        warn.textContent = `WARNING: Next payday -${window.Game.fmt(projected)} Budget — you'll be out of money`;
+        warn.textContent = `You can't cover payroll (${window.Game.fmt(projected)}) next sprint`;
         warn.classList.remove('hidden');
       } else {
         warn.classList.add('hidden');
       }
     }
 
-    el('pauseBtn').textContent = core.state === 'paused' ? 'Resume' : 'Pause';
+    el('pauseBtn').setAttribute('aria-label', core.state === 'paused' ? 'Resume' : 'Pause');
     el('menuPlayBtn').textContent = core.state === 'paused' ? 'Resume' : 'Play';
     el('menuStartOverBtn').classList.toggle('hidden', core.state !== 'paused');
-    el('muteBtn').textContent = core.muted ? 'Sound: Off' : 'Sound: On';
+    el('muteBtn').setAttribute('aria-label', core.muted ? 'Sound: Off' : 'Sound: On');
+    el('muteBtn').classList.toggle('off', core.muted);
+    // The HUD only belongs on screen once there's a run to talk about.
+    el('game-root').classList.toggle('in-menu', core.state === 'start');
+    el('game-root').classList.toggle('run-over', core.state === 'gameover');
     el('speedValue').textContent = core.speed + 'x';
     el('speedBtn').classList.toggle('active', core.speed > 1);
 
     if (core.state === 'gameover') {
       const acquired = core.gameOverReason === 'acquired';
-      el('gameoverTitle').textContent = acquired ? 'Acquired!' : 'Ran Out of Money';
+      el('gameoverTitle').textContent = acquired ? 'Acquired!' : 'Sunk';
       el('acquisitionPriceBanner').classList.toggle('hidden', !acquired);
       if (acquired) el('statAcquisitionPrice').textContent = window.Game.fmt(core.pendingAcquisitionPrice);
       const s = core.stats;
@@ -393,8 +424,8 @@
 
     if (tower.canUpgrade()) {
       const nextLevel = tower.level + 1;
-      preview.style.backgroundImage = `url('assets/characters/${tower.type}_${nextLevel}.png')`;
-      preview.style.borderColor = def.glow;
+      setShot(preview, tower.type + '_' + nextLevel);
+      el('upKicker').textContent = 'Promote to';
       nameEl.textContent = def.ranks[tower.level];
       maxed.classList.add('hidden');
       const cost = tower.upgradeCost();
@@ -402,8 +433,8 @@
       btn.disabled = core.budget < cost;
       btn.classList.remove('hidden');
     } else {
-      preview.style.backgroundImage = `url('assets/characters/${tower.type}_${tower.level}.png')`;
-      preview.style.borderColor = def.glow;
+      setShot(preview, tower.type + '_' + tower.level);
+      el('upKicker').textContent = 'Top of the ladder';
       nameEl.textContent = def.ranks[tower.level - 1];
       maxed.classList.remove('hidden');
       btn.classList.add('hidden');
@@ -423,25 +454,10 @@
     }
   }
 
-  // Anchored above the tower's head (not centered on it) so promoting never
-  // requires hiding the character to see the panel — see the .upgrade-panel
-  // CSS comment for the bottom-anchored transform this offset relies on.
-  // Clamped to stay fully on-screen for desks near a viewport edge (e.g. the
-  // top row, where the naive offset would push the panel above y=0).
-  function positionUpgradePanel(tower, canvas) {
+  function positionUpgradePanel(tower) {
     const panel = el('upgradePanel');
     if (panel.classList.contains('hidden')) return;
-    const screenPt = window.Game.Camera.worldToScreen(tower.x, tower.y);
-    const scaleX = canvas.clientWidth / canvas.width;
-    const scaleY = canvas.clientHeight / canvas.height;
-    const halfW = panel.offsetWidth / 2;
-    const h = panel.offsetHeight;
-    let left = canvas.offsetLeft + screenPt.x * scaleX;
-    let top = canvas.offsetTop + screenPt.y * scaleY - 130;
-    left = Math.min(Math.max(left, halfW + 8), canvas.offsetLeft + canvas.clientWidth - halfW - 8);
-    top = Math.max(top, h + 8);
-    panel.style.left = left + 'px';
-    panel.style.top = top + 'px';
+    anchorPanel(panel, tower.x, tower.y, 1.45);
   }
 
   function showToast(msg) {
@@ -660,7 +676,7 @@
 
   window.Game.UI = {
     init, updateHUD, showScreen, showMenuPanel,
-    updateUpgradePanel, positionUpgradePanel, showToast,
+    updateUpgradePanel, positionUpgradePanel, positionHirePanel, showToast,
     renderTimeline, updateTimeline, showHirePanel, refreshHirePanel,
     showCeoAbilityPanel, refreshCeoAbilityPanel, positionCeoAbilityPanel,
     showConfirmDialog, hideConfirmDialog,

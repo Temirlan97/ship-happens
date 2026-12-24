@@ -10,10 +10,10 @@ export default defineConfig({
       exclude: ['js/main.js'],
       reporter: ['text', 'html'],
       thresholds: {
-        // Logic-bearing files are held to ~100%; rendering/DOM-wiring files
-        // (entities.js draw methods, path.js draw methods, ui.js) are
-        // covered at a lighter smoke-test level by design — see the plan
-        // notes in tests/README.md for the reasoning. functions/_shared is
+        // Logic-bearing files are held to ~100%; the 3D scene (view.js,
+        // models.js) is smoke-tested against a fake renderer, and gl.js's
+        // WebGL half can't run in jsdom at all, so it has no threshold —
+        // see tests/README.md. functions/_shared is
         // the anti-cheat plausibility check and the name-content filter —
         // exactly the "silent regression would matter" category, same bar
         // as js/config.js. The thin functions/api/** request handlers are
@@ -24,6 +24,8 @@ export default defineConfig({
         'js/camera.js': { statements: 100, branches: 100, functions: 100, lines: 100 },
         'js/path.js': { statements: 90, branches: 85, functions: 90, lines: 90 },
         'js/entities.js': { statements: 80, branches: 75, functions: 85, lines: 80 },
+        'js/models.js': { statements: 90, functions: 90, lines: 90 },
+        'js/view.js': { statements: 80, functions: 80, lines: 80 },
         'js/waves.js': { statements: 100, branches: 95, functions: 100, lines: 100 },
         'js/game.js': { statements: 90, branches: 85, functions: 90, lines: 90 },
         'functions/_shared/plausibility.js': { statements: 100, branches: 100, functions: 100, lines: 100 },

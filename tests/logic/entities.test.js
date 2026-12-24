@@ -343,17 +343,12 @@ describe('Enemy.update movement', () => {
     expect(e.reachedEnd).toBe(true);
   });
 
-  it('updates facing based on horizontal movement direction (threshold 0.5px)', () => {
+  it('faces the way it is walking', () => {
     const e = new Entities.Enemy('bug', PATH.waypoints, 0);
-    // First leg of the default path runs left-to-right (col 0 -> col 13 at row 1).
-    e.update(0.016);
-    expect(e.facing).toBe(1);
-  });
-
-  it("caps the competitor's trail history at 8 points", () => {
-    const e = new Entities.Enemy('competitor', PATH.waypoints, 0);
-    for (let i = 0; i < 20; i++) e.update(0.05);
-    expect(e.trail.length).toBeLessThanOrEqual(8);
+    const before = e.dir;
+    for (let i = 0; i < 4000 && e.wpIndex < 2; i++) e.update(0.05);
+    e.update(0.05);
+    expect(e.dir).not.toBe(before); // turned the first corner
   });
 });
 
@@ -365,18 +360,19 @@ describe('Projectile', () => {
 
   it('lob arc height grows with distance', () => {
     const p = new Entities.Projectile({ kind: 'lob', x: 0, y: 0, targetX: 300, targetY: 0, speed: 200, damage: 10, splash: 40 });
-    expect(p.arcHeight).toBeCloseTo(34 + 300 * 0.08);
+    const short = new Entities.Projectile({ kind: 'lob', x: 0, y: 0, targetX: 100, targetY: 0, speed: 200, damage: 10, splash: 40 });
+    expect(p.arcHeight).toBeGreaterThan(short.arcHeight);
   });
 
   it('lob impact damages enemies within splash radius at full damage, and beyond 55% splash at reduced damage', () => {
     const p = new Entities.Projectile({ kind: 'lob', x: 0, y: 0, targetX: 100, targetY: 0, speed: 200, damage: 20, splash: 40, color: '#fff', glow: '#fff' });
     p.groundY = 0; p.x = 100;
     const close = new Entities.Enemy('bug', PATH.waypoints, 0);
-    close.x = 105; close.y = 0; // dist 5, inside 0.55*40=22
+    close.x = 105; close.y = 0; // well inside 0.55*40=22
     const edge = new Entities.Enemy('bug', PATH.waypoints, 0);
-    edge.x = 130; edge.y = 0; // dist 30, between 22 and 40 -> falloff
+    edge.x = 145; edge.y = 0; // ~32 along the deck, between 22 and 40 -> falloff
     const outside = new Entities.Enemy('bug', PATH.waypoints, 0);
-    outside.x = 200; outside.y = 0; // dist 100, outside splash entirely
+    outside.x = 200; outside.y = 0; // ~71, outside splash entirely
 
     const closeHp = close.hp, edgeHp = edge.hp, outsideHp = outside.hp;
     p.impact([close, edge, outside]);

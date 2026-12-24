@@ -9,33 +9,36 @@ beforeEach(() => {
   PATH = Game.Path;
   Core = Game.Core;
   PATH.relayout(1600, 1000);
-  Game.Camera.zoom = 1; // pins the hitbox math (RX=32, RY=55, LIFT=30) to exact, known values
+  Game.Camera.init(1600, 1000);
 });
+
+// hitTest takes screen pixels; these tests think in board positions.
+const hitAt = (x, y) => { const s = Game.Camera.worldToScreen(x, y); return Core.hitTest(s.x, s.y); };
 
 describe('Core.hitTest', () => {
   it('returns null over an empty cell with nothing nearby', () => {
     const c = PATH.cellCenter(6, 0); // not a desk, not the coffee spot
-    expect(Core.hitTest(c.x, c.y)).toBeNull();
+    expect(hitAt(c.x, c.y)).toBeNull();
   });
 
   it("returns the desk when clicking an empty desk's cell", () => {
     const d = CFG.DESK_POSITIONS[0];
     const c = PATH.cellCenter(d.col, d.row);
-    const hit = Core.hitTest(c.x, c.y);
+    const hit = hitAt(c.x, c.y);
     expect(hit).toEqual({ type: 'desk', desk: d });
   });
 
   it('returns coffee when clicking the empty coffee spot', () => {
     const cs = CFG.COFFEE_SPOT;
     const c = PATH.cellCenter(cs.col, cs.row);
-    expect(Core.hitTest(c.x, c.y)).toEqual({ type: 'coffee' });
+    expect(hitAt(c.x, c.y)).toEqual({ type: 'coffee' });
   });
 
   it('returns the tower when clicking within its expanded sprite hitbox', () => {
     const d = CFG.DESK_POSITIONS[0];
     Core.hireAt(d.col, d.row, 'engineer');
     const tower = Core.towers[0];
-    const hit = Core.hitTest(tower.x + 10, tower.y);
+    const hit = hitAt(tower.x + 10, tower.y);
     expect(hit).toEqual({ type: 'tower', tower });
   });
 
@@ -49,14 +52,14 @@ describe('Core.hitTest', () => {
     const x = tower.x, y = tower.y + 27;
     const cellAtOffset = PATH.screenToCell(x, y);
     expect(cellAtOffset).toEqual({ col: d.col, row: d.row }); // precondition for this test to mean anything
-    expect(Core.hitTest(x, y)).toEqual({ type: 'tower', tower });
+    expect(hitAt(x, y)).toEqual({ type: 'tower', tower });
   });
 
   it('an occupied desk takes precedence over the generic desk-hire result', () => {
     const d = CFG.DESK_POSITIONS[0];
     Core.hireAt(d.col, d.row, 'engineer');
     const c = PATH.cellCenter(d.col, d.row);
-    const hit = Core.hitTest(c.x, c.y);
+    const hit = hitAt(c.x, c.y);
     expect(hit.type).toBe('tower');
   });
 
@@ -66,7 +69,7 @@ describe('Core.hitTest', () => {
     Core.hireAt(cs.col, cs.row, 'coffee');
     expect(Core.towers).toHaveLength(1); // precondition: the hire actually went through
     const c = PATH.cellCenter(cs.col, cs.row);
-    expect(Core.hitTest(c.x, c.y).type).toBe('tower');
+    expect(hitAt(c.x, c.y).type).toBe('tower');
   });
 
   it('the expanded-hitbox desk scan skips an occupied desk and still finds a different empty one', () => {
@@ -74,46 +77,40 @@ describe('Core.hitTest', () => {
     const empty = CFG.DESK_POSITIONS[1];
     Core.hireAt(occupied.col, occupied.row, 'engineer');
     const c = PATH.cellCenter(empty.col, empty.row);
-    expect(Core.hitTest(c.x, c.y)).toEqual({ type: 'desk', desk: empty });
+    expect(hitAt(c.x, c.y)).toEqual({ type: 'desk', desk: empty });
   });
 
   it('the expanded-hitbox coffee check is skipped once the coffee spot is occupied, for a click elsewhere', () => {
     Core.budget = CFG.TOWER_TYPES.coffee.cost;
     Core.hireAt(CFG.COFFEE_SPOT.col, CFG.COFFEE_SPOT.row, 'coffee');
     const c = PATH.cellCenter(6, 0); // plain empty cell, nowhere near the now-occupied coffee spot
-    expect(Core.hitTest(c.x, c.y)).toBeNull();
+    expect(hitAt(c.x, c.y)).toBeNull();
   });
 
-  // The strict-tile-membership fallback (below the expanded ellipse hitbox)
-  // still exists for clicks the ellipse itself doesn't cover, e.g. the wide
-  // lower corners of a tile diamond. A pure vertical offset of +30 world px
-  // (at the zoom=1 pinned above: RX=32, RY=55, LIFT=30) lands just outside
-  // the ellipse — (30+30)/55 ≈ 1.09 > 1 — while still resolving to the same
-  // cell via screenToCell, so these exercise that fallback path for real
-  // rather than just the primary ellipse match.
+  // Clicks low on a tile, below the standing figure, still count as that tile.
   describe('strict-cell fallback (below the expanded ellipse hitbox)', () => {
     it('still finds an occupied tower', () => {
       const d = CFG.DESK_POSITIONS[0];
       Core.hireAt(d.col, d.row, 'engineer');
       const tower = Core.towers[0];
-      expect(Core.hitTest(tower.x, tower.y + 30)).toEqual({ type: 'tower', tower });
+      expect(hitAt(tower.x, tower.y + 30)).toEqual({ type: 'tower', tower });
     });
 
     it('still finds the empty coffee spot', () => {
       const cs = CFG.COFFEE_SPOT;
       const c = PATH.cellCenter(cs.col, cs.row);
-      expect(Core.hitTest(c.x, c.y + 30)).toEqual({ type: 'coffee' });
+      expect(hitAt(c.x, c.y + 30)).toEqual({ type: 'coffee' });
     });
 
     it('still finds an empty desk', () => {
       const d = CFG.DESK_POSITIONS[0];
       const c = PATH.cellCenter(d.col, d.row);
-      expect(Core.hitTest(c.x, c.y + 30)).toEqual({ type: 'desk', desk: d });
+      expect(hitAt(c.x, c.y + 30)).toEqual({ type: 'desk', desk: d });
     });
 
     it('still correctly returns null for a plain cell with nothing on it', () => {
       const c = PATH.cellCenter(6, 0); // not a desk, not the coffee spot
-      expect(Core.hitTest(c.x, c.y + 30)).toBeNull();
+      expect(hitAt(c.x, c.y + 30)).toBeNull();
     });
   });
 });

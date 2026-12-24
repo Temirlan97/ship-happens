@@ -4,7 +4,7 @@ import { loadGame } from '../helpers/loadGame.js';
 let PATH;
 
 beforeEach(() => {
-  const Game = loadGame(['config.js', 'assets.js', 'path.js']);
+  const Game = loadGame(['config.js', 'path.js']);
   PATH = Game.Path;
   PATH.init(1600, 1000);
 });
@@ -45,33 +45,24 @@ describe('PATH.isBuildable', () => {
   });
 });
 
-describe('path run/corner classification (drives which way carpet art mirrors)', () => {
-  // The path is: row1 cols0-13 (horizontal) -> col13 rows1-4 (vertical) ->
-  // row4 cols2-13 (horizontal) -> col2 rows4-8 (vertical) -> row8 cols2-15
-  // (horizontal). Corners are the 4 cells where a horizontal and a vertical
-  // run share a cell.
-  it('turn corner (13,1) is part of both a horizontal and a vertical run', () => {
-    const blocked = window.Game.Path.blocked;
-    const horiz = blocked.has('12,1') || blocked.has('14,1');
-    const vert = blocked.has('13,0') || blocked.has('13,2');
-    expect(horiz).toBe(true);
-    expect(vert).toBe(true);
+describe('board units and deck distances', () => {
+  it('reports the pixel space it was laid out in', () => {
+    expect([PATH.BOARD_W, PATH.BOARD_H]).toEqual([1600, 1000]);
+    expect(PATH.ceoAnchor.x).toBeLessThan(PATH.waypoints.at(-1).x);
   });
 
-  it('straight run cell (5,1) is horizontal-only', () => {
-    const blocked = window.Game.Path.blocked;
-    const horiz = blocked.has('4,1') || blocked.has('6,1');
-    const vert = blocked.has('5,0') || blocked.has('5,2');
-    expect(horiz).toBe(true);
-    expect(vert).toBe(false);
+  it('toBoard and fromBoard are inverses, one unit per cell', () => {
+    const a = PATH.cellCenter(3, 3), b = PATH.cellCenter(4, 3);
+    expect(PATH.toBoard(b.x, b.y).x - PATH.toBoard(a.x, a.y).x).toBeCloseTo(1, 9);
+    const g = PATH.toBoard(a.x + 7, a.y - 5), p = PATH.fromBoard(g.x, g.z);
+    expect(p.x).toBeCloseTo(a.x + 7, 9);
+    expect(p.y).toBeCloseTo(a.y - 5, 9);
   });
 
-  it('straight run cell (13,2) is vertical-only', () => {
-    const blocked = window.Game.Path.blocked;
-    const horiz = blocked.has('12,2') || blocked.has('14,2');
-    const vert = blocked.has('13,1') || blocked.has('13,3');
-    expect(horiz).toBe(false);
-    expect(vert).toBe(true);
+  it('measures the same distance for one cell along either axis', () => {
+    const o = PATH.cellCenter(5, 5), c = PATH.cellCenter(6, 5), r = PATH.cellCenter(5, 6);
+    expect(PATH.dist(o.x, o.y, c.x, c.y)).toBeCloseTo(PATH.CELL_PX, 9);
+    expect(PATH.dist(o.x, o.y, r.x, r.y)).toBeCloseTo(PATH.CELL_PX, 9);
   });
 });
 
