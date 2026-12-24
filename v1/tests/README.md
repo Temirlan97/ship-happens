@@ -51,28 +51,18 @@ and not just their art-not-ready-yet procedural fallbacks.
 
 ## The leaderboard backend (`functions/`)
 
-`functions/_shared/plausibility.js` and `functions/_shared/nameFilter.js`
-are plain ES modules (unlike `js/*.js`, Pages Functions were never part of
-the "no ES modules" constraint — that's specifically about the
-`<script>`-loaded client files), so they're imported and unit-tested
-directly with real vitest: `tests/logic/leaderboard-plausibility.test.js`
-(including a drift-guard test that loads the real `js/config.js` and
-asserts its constants match the hand-duplicated copies in
-`plausibility.js` — a Pages Function can't `import` a `window`-global IIFE
-file, so this is what keeps the anti-cheat floor from silently drifting
-out of sync with the real game's balance) and
-`tests/logic/name-filter.test.js`. `tests/logic/admin-auth.test.js` covers
-the admin password check the same way.
+The server never trusts a score. It gives each run a random seed, receives the
+player's actions, and replays them with the same `js/*.js` files the browser
+runs (`functions/v1/_shared/sim.js`).
 
-`functions/api/**` (the actual `onRequestGet`/`onRequestPost` handlers) and
-`functions/_shared/http.js` (thin wrappers around `Response`/`fetch`/
-`crypto.subtle`) are deliberately **not** unit-tested — every SQL statement
-in them is a trivial single-table parameterized query with no joins, and
-investing in Miniflare/full HTTP integration tests for a handful of simple
-endpoints would be exactly the disproportionate-cost-for-value tradeoff
-this file already argues against for canvas rendering above. These are
-verified the same way: `wrangler pages dev` (which emulates D1 locally)
-plus real `curl`/browser play-throughs before shipping a change — see
-`js/leaderboard.js`'s own tests (`tests/render/leaderboard.test.js`) for
-where the client-side half of this is covered instead (mocked `fetch`/
-`sendBeacon`, verifying it degrades silently on any network failure).
+- `tests/logic/replay.test.js`: honest runs replay to the same dollar, in one
+  go or in slices; tampered ones don't. It also fingerprints the rules: if it
+  fails after a balance or simulation change, bump `SIM_VERSION` in
+  `js/config.js` and update the fingerprint.
+- `tests/logic/api.test.js`: the real request handlers on a real SQLite with
+  the real migrations, attacked with forged scores, rewritten history, junk
+  bodies, password guessing and so on. Add a case here for any new endpoint.
+- `leaderboard-plausibility`, `name-filter`, `rate-limit`, `http`,
+  `admin-auth`: the small shared pieces. `plausibility.js` is only a cheap
+  first look; its drift-guard test keeps its constants equal to the game's.
+- `tests/render/leaderboard.test.js`: the browser half, with a mocked `fetch`.

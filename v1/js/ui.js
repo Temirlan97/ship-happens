@@ -633,8 +633,9 @@
         <span class="leaderboard-rank">${i + 1}</span>
         <span class="leaderboard-name"></span>
         ${acquiredBadge}
-        <span class="leaderboard-sprint">Sprint ${entry.sprint}</span>
+        <span class="leaderboard-sprint"></span>
       `;
+      li.querySelector('.leaderboard-sprint').textContent = 'Sprint ' + entry.sprint;
       li.querySelector('.leaderboard-name').textContent = entry.name;
       listEl.appendChild(li);
     });

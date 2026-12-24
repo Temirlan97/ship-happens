@@ -1,8 +1,9 @@
 import { badRequest, json } from '../../../_shared/http.js';
-import { isAuthorized, unauthorizedResponse } from '../../../_shared/adminAuth.js';
+import { denyUnlessAdmin } from '../../../_shared/adminAuth.js';
 
 export async function onRequestDelete({ request, env, params }) {
-  if (!isAuthorized(request, env)) return unauthorizedResponse();
+  const denied = await denyUnlessAdmin(request, env);
+  if (denied) return denied;
   const id = parseInt(params.id, 10);
   if (!Number.isInteger(id)) return badRequest('invalid id');
 

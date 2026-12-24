@@ -17,7 +17,7 @@
 // call site, interpolated because SQL can't parameterize an identifier) —
 // allow-listed anyway per this codebase's whitelist-don't-trust-verbatim
 // convention (see finish.js's endingReason for the same pattern).
-const ALLOWED_TABLES = new Set(['runs', 'feedback']);
+const ALLOWED_TABLES = new Set(['runs', 'feedback', 'admin_failures']);
 
 export async function isRateLimited(db, ipHash, { windowMs, maxRequests, table = 'runs' }) {
   if (!ipHash) return false; // no IP to key on — fail open, same as hashIp's own null-IP behavior

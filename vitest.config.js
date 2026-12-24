@@ -8,7 +8,7 @@ export default defineConfig({
     projects: ['v1', 'v2'].map((v) => ({
       extends: true,
       test: { name: v, include: [`${v}/tests/**/*.test.js`], setupFiles: [`./${v}/tests/helpers/setupEnv.js`] }
-    })),
+    })).concat({ extends: true, test: { name: 'both', include: ['tests/*.test.js'], environment: 'node' } }),
     coverage: {
       provider: 'v8',
       include: ['v2/js/**/*.js', 'functions/v2/_shared/**/*.js'],

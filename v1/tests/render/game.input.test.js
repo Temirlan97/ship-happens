@@ -738,7 +738,7 @@ describe('leaderboard integration', () => {
     Core.budget = 4321;
     Core.stats = { income: 1, salaries: 2, lost: 3, kills: 4 };
     Core.sendLeaderboardCheckpoint();
-    expect(spy).toHaveBeenCalledWith(3, 4321, Core.stats);
+    expect(spy).toHaveBeenCalledWith(3, 4321, Core.stats, Core.replayData());
   });
 
   it('a wave transition sends a checkpoint (requestNextWave path)', () => {
@@ -867,7 +867,7 @@ describe('acquisition offers', () => {
     expect(Core.state).toBe('gameover');
     expect(Core.gameOverReason).toBe('acquired');
     expect(document.getElementById('acquisitionDialog').classList.contains('hidden')).toBe(true);
-    expect(Game.Leaderboard.finishRun).toHaveBeenCalledWith(Core.lastReachedSprint, Core.budget, Core.stats, 'acquired');
+    expect(Game.Leaderboard.finishRun).toHaveBeenCalledWith(Core.lastReachedSprint, Core.budget, Core.stats, 'acquired', expect.objectContaining({ tick: 0 }));
     expect(price).toBe(Core.budget * CFG.ACQUISITION_PRICE_MULT);
   });
 

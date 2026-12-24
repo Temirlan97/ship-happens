@@ -9,8 +9,11 @@ import '../../../v2/js/waves.js';
 import '../../../v2/js/replay.js';
 import '../../../v2/js/game.js';
 
-const { Core, Replay, Config, Waves } = globalThis.window.Game;
-globalThis.window.Game.fmt = () => ''; // only ever feeds on-screen text, and is slow
+// The other game's referee runs in this same Worker with its own `window`.
+// Game code looks things up on it as it runs, so replay() puts ours back first.
+const page = globalThis.window;
+const { Core, Replay, Config, Waves } = page.Game;
+page.Game.fmt = () => ''; // only ever feeds on-screen text, and is slow
 Core.spawnParticles = () => {};
 Object.keys(Config.TOWER_TYPES).forEach((t) => (Core.cardCooldowns[t] = 0));
 Core.state = 'playing';
@@ -25,6 +28,7 @@ export const SIM_VERSION = Config.SIM_VERSION;
 //   { done: true, ok: false, why }                          not a real run
 // Synchronous on purpose: Core is one shared object, so nothing may interleave.
 export function replay({ seed, log, ticks, state = null, budget = Infinity }) {
+  globalThis.window = page;
   const saved = state || { ...JSON.parse(FRESH), next: 0 };
   Core.waves = new Waves.WaveManager();
   Core.effects = []; Core.particles = []; Core.selectedTower = null; Core.pendingHireDesk = null;

@@ -53,6 +53,10 @@
   function isHorizontalRun(col, row) { return blocked.has(key(col - 1, row)) || blocked.has(key(col + 1, row)); }
   function isVerticalRun(col, row) { return blocked.has(key(col, row - 1)) || blocked.has(key(col, row + 1)); }
 
+  // Math.hypot is allowed to round differently in each browser engine, sqrt is
+  // not. The server replays runs, so every gameplay distance must be exact.
+  function hypot(a, b) { return Math.sqrt(a * a + b * b); }
+
   // Centers the logical COLS x ROWS diamond inside a viewportW x viewportH
   // canvas. Called at boot (init) and again on every window resize
   // (relayout, from Core.handleResize) — both go through this same function.
@@ -551,7 +555,7 @@
   }
 
   window.Game.Path = {
-    init, relayout, isBuildable, cellCenter, screenToCell, drawBackground, blocked,
+    hypot, init, relayout, isBuildable, cellCenter, screenToCell, drawBackground, blocked,
     TILE_W, TILE_H,
     get waypoints() { return waypoints; },
     get BOARD_W() { return BOARD_W; },

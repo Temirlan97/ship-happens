@@ -7,6 +7,14 @@
 // funding rounds (FUNDING_STAGES) rather than a flat wave counter.
 (function () {
   const Config = {
+    // Bump whenever a change alters how a run plays out. The server replays
+    // each run with its own copy of the game, so a tab still running older
+    // rules is recorded but not ranked.
+    SIM_VERSION: 1,
+    // Real seconds per simulation step. Each step covers STEP * speed of game
+    // time, exactly what one frame on a 60 Hz screen always did.
+    STEP: 1 / 60,
+
     CELL: 60,
     COLS: 16,
     ROWS: 10,

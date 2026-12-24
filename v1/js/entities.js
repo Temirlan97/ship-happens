@@ -13,6 +13,7 @@
 //                than a single company-wide multiplier.
 (function () {
   const CFG = window.Game.Config;
+  const hypot = window.Game.Path.hypot; // not Math.hypot, see path.js
 
   function jaggedPoints(x1, y1, x2, y2, segments, jitter) {
     const pts = [{ x: x1, y: y1 }];
@@ -21,7 +22,7 @@
       const bx = x1 + (x2 - x1) * t;
       const by = y1 + (y2 - y1) * t;
       const nx = -(y2 - y1), ny = (x2 - x1);
-      const len = Math.hypot(nx, ny) || 1;
+      const len = hypot(nx, ny) || 1;
       const off = (Math.random() - 0.5) * jitter;
       pts.push({ x: bx + (nx / len) * off, y: by + (ny / len) * off });
     }
@@ -113,7 +114,7 @@
       if (!target) { this.reachedEnd = true; return; }
       const dx = target.x - this.x, dy = target.y - this.y;
       if (dx > 0.5) this.facing = 1; else if (dx < -0.5) this.facing = -1;
-      const dist = Math.hypot(dx, dy);
+      const dist = hypot(dx, dy);
       const step = this.effectiveSpeed * dt;
       if (step >= dist) {
         this.x = target.x; this.y = target.y;
@@ -364,7 +365,7 @@
       this.trail = [];
       this.elapsed = 0;
       if (this.kind === 'lob') {
-        const dist = Math.hypot(this.targetX - this.x, this.targetY - this.y);
+        const dist = hypot(this.targetX - this.x, this.targetY - this.y);
         this.duration = Math.max(0.15, dist / this.speed);
         this.startX = this.x; this.startY = this.y;
         this.arcHeight = 34 + dist * 0.08;
@@ -400,7 +401,7 @@
         ty = this.lastY !== undefined ? this.lastY : this.y;
       }
       const dx = tx - this.x, dy = ty - this.y;
-      const dist = Math.hypot(dx, dy);
+      const dist = hypot(dx, dy);
       const step = this.speed * dt;
       if (step >= dist || dist < 4) { this.impact(enemies); this.dead = true; }
       else { this.x += (dx / dist) * step; this.y += (dy / dist) * step; }
@@ -415,7 +416,7 @@
         core.shake(0.22);
         for (const e of enemies) {
           if (e.dead || e.reachedEnd) continue;
-          const d = Math.hypot(e.x - this.x, e.y - this.groundY);
+          const d = hypot(e.x - this.x, e.y - this.groundY);
           if (d <= this.splash) e.takeDamage(this.damage * (d > this.splash * 0.55 ? 0.55 : 1));
         }
       } else {
@@ -539,7 +540,7 @@
       let best = null, bestProgress = -1;
       for (const e of enemies) {
         if (e.dead || e.reachedEnd) continue;
-        const d = Math.hypot(e.x - this.x, e.y - this.y);
+        const d = hypot(e.x - this.x, e.y - this.y);
         if (d <= this.range && e.wpIndex > bestProgress) { bestProgress = e.wpIndex; best = e; }
       }
       return best;
@@ -548,7 +549,7 @@
       let best = null, bestDist = this.def.chainRange;
       for (const e of enemies) {
         if (e === primary || e.dead || e.reachedEnd) continue;
-        const d = Math.hypot(e.x - primary.x, e.y - primary.y);
+        const d = hypot(e.x - primary.x, e.y - primary.y);
         if (d <= bestDist) { bestDist = d; best = e; }
       }
       return best;
@@ -614,12 +615,12 @@
 
       if (this.def.attack === 'lob') {
         window.Game.Audio.sreShoot();
-        const flightTime = Math.hypot(target.x - this.x, target.y - this.y) / this.def.projectileSpeed;
+        const flightTime = hypot(target.x - this.x, target.y - this.y) / this.def.projectileSpeed;
         const dirTarget = target.waypoints[target.wpIndex + 1];
         let px = target.x, py = target.y;
         if (dirTarget) {
           const dx = dirTarget.x - target.x, dy = dirTarget.y - target.y;
-          const d = Math.hypot(dx, dy) || 1;
+          const d = hypot(dx, dy) || 1;
           px += (dx / d) * target.effectiveSpeed * flightTime;
           py += (dy / d) * target.effectiveSpeed * flightTime;
         }

@@ -18,7 +18,8 @@ dependencies — open `index.html` in a browser with WebGL 2 and it runs.
 
 They share nothing but this repo, the deploy and `_headers`: no code, data or
 browser storage (`ship_happens_*` vs `ship_happens_v2_*`) crosses over. Never
-import from one into the other. `/` is `v2/index.html` with its file links
+import from one into the other. Both keep cheats off the board by replaying
+runs on the server, each with its own rules. `/` is `v2/index.html` with its file links
 pointed at `/v2/` by `scripts/build.js`.
 
 ## Running it locally

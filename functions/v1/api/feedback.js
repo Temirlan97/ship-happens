@@ -1,4 +1,4 @@
-import { json, badRequest, hashIp } from '../_shared/http.js';
+import { json, badRequest, hashIp, readBody } from '../_shared/http.js';
 import { filterFeedback } from '../_shared/feedbackFilter.js';
 import { isRateLimited } from '../_shared/rateLimit.js';
 
@@ -7,17 +7,17 @@ import { isRateLimited } from '../_shared/rateLimit.js';
 const FEEDBACK_RATE_LIMIT = { windowMs: 10 * 60 * 1000, maxRequests: 5, table: 'feedback' };
 
 export async function onRequestPost({ request, env }) {
-  let body;
-  try { body = await request.json(); } catch { return badRequest('invalid json'); }
+  const body = await readBody(request);
+  if (!body) return badRequest('invalid json');
 
-  const ipHash = await hashIp(request.headers.get('CF-Connecting-IP'));
+  const ipHash = await hashIp(request.headers.get('CF-Connecting-IP'), env);
   if (await isRateLimited(env.DB, ipHash, FEEDBACK_RATE_LIMIT)) {
     // Same {ok,reason} shape as the filterFeedback failures below, so the
     // client can show a specific message regardless of which check failed.
     return json({ ok: false, reason: 'rate_limited' }, 429);
   }
 
-  const filtered = filterFeedback(body?.message);
+  const filtered = filterFeedback(body.message);
   if (!filtered.ok) return json({ ok: false, reason: filtered.reason });
 
   const userAgent = (request.headers.get('User-Agent') || '').slice(0, 200);

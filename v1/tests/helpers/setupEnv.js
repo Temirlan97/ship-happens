@@ -53,6 +53,7 @@ class FakeAudioContext {
   resume() {}
 }
 
+if (typeof window === "undefined") globalThis.window = { HTMLCanvasElement: function () {} }; // node-environment tests
 window.AudioContext = FakeAudioContext;
 
 // jsdom has no real <canvas> 2D implementation. A working (no-op) stub is
