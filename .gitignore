@@ -5,6 +5,7 @@ CLAUDE.md
 .wrangler/
 .dev.vars
 version.json
+dist/
 
 # Screenshot script output (see scripts/screenshot.js)
 scratchpad/
