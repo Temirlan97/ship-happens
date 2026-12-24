@@ -1,12 +1,13 @@
 import { json } from '../../_shared/http.js';
-import { isAuthorized, unauthorizedResponse } from '../../_shared/adminAuth.js';
+import { denyUnlessAdmin } from '../../_shared/adminAuth.js';
 
 export async function onRequestGet({ request, env }) {
-  if (!isAuthorized(request, env)) return unauthorizedResponse();
+  const denied = await denyUnlessAdmin(request, env);
+  if (denied) return denied;
 
   const url = new URL(request.url);
-  const limit = Math.min(200, Math.max(1, parseInt(url.searchParams.get('limit') || '50', 10)));
-  const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '0', 10));
+  const limit = Math.min(200, Math.max(1, parseInt(url.searchParams.get('limit'), 10) || 50));
+  const offset = Math.max(0, parseInt(url.searchParams.get('offset'), 10) || 0);
 
   // ip_hash/user_agent are triage-only fields (see http.js's hashIp
   // comment) — never returned to any client, admin included, same as

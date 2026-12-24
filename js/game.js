@@ -141,6 +141,34 @@
     // performance.now() freezes exactly where it was when paused.
     gameTime: 0,
 
+    // Everything the server needs to replay this run (see js/replay.js):
+    // how many fixed steps have been simulated, and which action was taken at
+    // which step. Chance that affects gameplay comes from rand(), seeded by
+    // the server; Math.random is for looks only.
+    tick: 0,
+    log: [],
+    rngState: null,
+    rngUnseeded: false, // chance was needed before a seed arrived: not replayable
+    stepBank: 0, // seconds of game time not yet simulated
+    lastHudStep: true,
+    rand() {
+      if (this.rngState === null) { this.rngUnseeded = true; return Math.random(); }
+      const r = window.Game.Replay.next(this.rngState);
+      this.rngState = r.state;
+      return r.value;
+    },
+    record(code) { if (this.log && code >= 0) this.log.push(this.tick, code); },
+    resetReplay() {
+      this.tick = 0; this.log = []; this.rngState = null; this.rngUnseeded = false; this.stepBank = 0;
+    },
+    beginLeaderboardRun() {
+      this.resetReplay();
+      const log = this.log;
+      window.Game.Leaderboard.runStart((seed) => {
+        if (this.log === log && !this.rngUnseeded) this.rngState = seed;
+      });
+    },
+
     // Tells the 3D view something worth showing off just happened (coins,
     // explosions, confetti...). Purely cosmetic: with no view attached — in
     // tests — it does nothing.
@@ -244,6 +272,7 @@
       this.ceoAllHandsDamage = cfg.damageByState[stateIndex];
       this.ceoAllHandsCooldown = this.ceoAllHandsCooldownTotal = this.ceoAbilityCooldownFor(cfg);
       this.stats.ceoAbilityUses++;
+      this.record(window.Game.Replay.ALL_HANDS);
       this.triggerAllHandsEffect(PATH.ceoAnchor);
     },
 
@@ -257,6 +286,7 @@
       this.ceoBonusesFireRateMult = cfg.fireRateMultByState[stateIndex];
       this.ceoBonusesCooldown = this.ceoBonusesCooldownTotal = this.ceoAbilityCooldownFor(cfg);
       this.stats.ceoAbilityUses++;
+      this.record(window.Game.Replay.BONUSES);
       const anchor = PATH.ceoAnchor;
       // One flying "$" per hired tower — further towers take a moment
       // longer to reach, same idea as Projectile's 'lob' kind interpolating
@@ -288,6 +318,7 @@
       this.ceoFixBugsRange = cfg.rangeByState[stateIndex];
       this.ceoFixBugsCooldown = this.ceoFixBugsCooldownTotal = this.ceoAbilityCooldownFor(cfg);
       this.stats.ceoAbilityUses++;
+      this.record(window.Game.Replay.FIX_BUGS);
       window.Game.UI.showToast(`${this.ceoDisplayName} rolls up sleeves to fix bugs personally!`);
     },
 
@@ -763,6 +794,7 @@
       const s = this.getCardState(type);
       if (s.roleLocked || s.locked || !s.affordable) { window.Game.Audio.error(); return; }
       const center = PATH.cellCenter(col, row);
+      this.record(window.Game.Replay.hire(col, row, type));
       this.budget -= s.cost;
       this.cardCooldowns[type] = def.cooldown;
       this.towers.push(new Tower(type, col, row, center));
@@ -781,6 +813,7 @@
       if (!tower || !tower.canUpgrade()) return;
       const cost = tower.upgradeCost();
       if (this.budget < cost) { window.Game.Audio.error(); return; }
+      this.record(window.Game.Replay.upgrade(tower));
       this.budget -= cost;
       tower.upgrade();
       window.Game.Audio.promote();
@@ -804,6 +837,7 @@
       if (!tower) return;
       const severance = this.severanceCostFor(tower);
       if (this.budget < severance) { window.Game.Audio.error(); return; }
+      this.record(window.Game.Replay.fire(tower));
       this.budget -= severance;
       this.stats.salaries += severance;
       this.towers = this.towers.filter(t => t !== tower);
@@ -851,12 +885,11 @@
       const eligible = this.towers.filter((t) => t !== coffeeTower);
       if (eligible.length === 0) return;
       const count = Math.min(coffeeTower.def.coffeeCountByLevel[coffeeTower.level], eligible.length);
-      const shuffled = eligible.slice().sort(() => Math.random() - 0.5);
       const dmgMult = coffeeTower.auraDmgMultValue;
       const rateMult = coffeeTower.auraRateMultValue;
       const duration = coffeeTower.def.coffeeDurationMs;
       for (let i = 0; i < count; i++) {
-        const t = shuffled[i];
+        const t = eligible.splice(Math.floor(this.rand() * eligible.length), 1)[0];
         t.coffeeBuffTimer = duration;
         t.coffeeDmgMult = dmgMult;
         t.coffeeRateMult = rateMult;
@@ -887,7 +920,7 @@
     stunRandomTeammate(ms) {
       const eligible = this.towers.filter(t => t.type !== 'coffee');
       if (!eligible.length) return;
-      const v = eligible[Math.floor(Math.random() * eligible.length)];
+      const v = eligible[Math.floor(this.rand() * eligible.length)];
       v.stunTimer = Math.max(v.stunTimer || 0, ms);
       window.Game.Audio.stun();
       this.spawnParticles(v.x, v.y, '#ff9d3d', 8, 60);
@@ -974,6 +1007,7 @@
     requestNextWave() {
       const w = this.waves;
       if (w.active || w.betweenTimer <= 0) return;
+      this.record(window.Game.Replay.NEXT_WAVE);
       w.startNextWave(() => { this.processPayday(); this.sendLeaderboardCheckpoint(); });
     },
 
@@ -982,12 +1016,16 @@
       window.Game.Audio.init();
       window.Game.UI.showScreen(null);
       window.Game.UI.updateHUD();
-      window.Game.Leaderboard.runStart();
+      this.beginLeaderboardRun();
     },
 
     sendLeaderboardCheckpoint() {
-      window.Game.Leaderboard.sendCheckpoint(this.waves.displayWaveNumber, this.budget, this.stats);
+      window.Game.Leaderboard.sendCheckpoint(this.waves.displayWaveNumber, this.budget, this.stats, this.replayData());
     },
+
+    // `ok` is false when chance ran unseeded (offline start): the run is still
+    // recorded, just never ranked.
+    replayData() { return { tick: this.tick, log: this.log, ok: this.rngState !== null }; },
 
     togglePause() {
       if (this.state === 'playing') { this.state = 'paused'; window.Game.UI.showScreen('menu'); }
@@ -1029,10 +1067,12 @@
       window.Game.UI.updateHUD();
     },
     acceptAcquisition() {
+      this.record(window.Game.Replay.ACCEPT);
       window.Game.UI.hideAcquisitionDialog();
       this.gameOver('acquired');
     },
     declineAcquisition() {
+      this.record(window.Game.Replay.DECLINE);
       window.Game.UI.hideAcquisitionDialog();
       this.acquisitionMilestoneIndex++;
       this.state = 'playing';
@@ -1069,7 +1109,7 @@
       window.Game.UI.showHirePanel(null);
       window.Game.UI.showScreen(null);
       window.Game.UI.updateHUD();
-      window.Game.Leaderboard.runStart();
+      this.beginLeaderboardRun();
     },
 
     gameOver(reason = 'bankrupt') {
@@ -1090,12 +1130,12 @@
       // the old name-entry dialog is kept only as a fallback for the rare
       // case the server-side name filter rejects it (the picker's name
       // isn't filtered client-side, only the leaderboard submission is).
-      window.Game.Leaderboard.finishRun(this.lastReachedSprint, this.budget, this.stats, reason).then((res) => {
+      window.Game.Leaderboard.finishRun(this.lastReachedSprint, this.budget, this.stats, reason, this.replayData()).then((res) => {
         if (!res) return;
         if (res.qualifiesForName) {
           this.submitLeaderboardName(this.ceoName).then((r) => {
             if (r && r.ok) window.Game.UI.showToast(`Added to the leaderboard as ${this.ceoDisplayName}!`);
-            else window.Game.UI.showNameDialog(res.rank);
+            else if (this.state === 'gameover') window.Game.UI.showNameDialog(res.rank); // not over a new game
           });
         } else {
           // Doesn't qualify for the public top 10, so no toast/dialog — but
@@ -1212,7 +1252,7 @@
       const nextAcquisitionThreshold = window.Game.acquisitionThresholdFor(this.acquisitionMilestoneIndex);
       if (this.budget >= nextAcquisitionThreshold) { this.openAcquisitionOffer(); return; }
 
-      window.Game.UI.updateHUD();
+      if (this.lastHudStep) window.Game.UI.updateHUD();
     },
 
     // All drawing lives in js/view.js; the simulation never looks at it.
@@ -1220,11 +1260,48 @@
       if (window.Game.View) window.Game.View.render(this);
     },
 
+    // One fixed step. The only way time passes in a real run, in the browser
+    // and in the server's replay alike.
+    step() {
+      this.tick++;
+      this.update(CFG.STEP);
+    },
+
+    // Runs as many whole steps as `seconds` of game time covers and banks the
+    // rest, so the outcome never depends on the frame rate or game speed.
+    advance(seconds) {
+      this.stepBank += seconds;
+      while (this.stepBank >= CFG.STEP && this.state === 'playing') {
+        this.stepBank -= CFG.STEP;
+        for (const list of [this.enemies, this.projectiles]) for (const o of list) { o.px = o.x; o.py = o.y; }
+        this.lastHudStep = this.stepBank < CFG.STEP;
+        this.step();
+      }
+      this.lastHudStep = true;
+      if (this.state !== 'playing') this.stepBank = 0;
+    },
+
+    // Draws moving things between their last two steps so motion stays smooth
+    // on any refresh rate, then puts the true positions back.
+    renderSmooth() {
+      const k = this.stepBank / CFG.STEP, back = [];
+      for (const list of [this.enemies, this.projectiles]) for (const o of list) {
+        if (o.px === undefined) continue;
+        back.push(o, o.x, o.y);
+        o.x = o.px + (o.x - o.px) * k; o.y = o.py + (o.y - o.py) * k;
+      }
+      const gameTime = this.gameTime;
+      this.gameTime += this.stepBank;
+      this.render();
+      this.gameTime = gameTime;
+      for (let i = 0; i < back.length; i += 3) { back[i].x = back[i + 1]; back[i].y = back[i + 2]; }
+    },
+
     loop(ts) {
       const rawDt = Math.min(0.05, (ts - (this.lastTs || ts)) / 1000);
       this.lastTs = ts;
-      if (this.state === 'playing') this.update(rawDt * this.speed);
-      this.render();
+      if (this.state === 'playing') this.advance(rawDt * this.speed);
+      this.renderSmooth();
       if (this.selectedTower) {
         window.Game.UI.updateUpgradePanel();
         window.Game.UI.positionUpgradePanel(this.selectedTower);

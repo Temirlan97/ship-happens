@@ -1,35 +1,36 @@
-import { json, badRequest } from '../../_shared/http.js';
+import { json, badRequest, readBody, int } from '../../_shared/http.js';
+import { checkDelivery, packLog } from '../../_shared/runLog.js';
 
 export async function onRequestPost({ request, env }) {
-  let body;
-  try { body = await request.json(); } catch { return badRequest('invalid json'); }
-  const { secret, claimedSprint, budget, stats } = body || {};
+  const body = await readBody(request, 128 * 1024);
+  if (!body) return badRequest('invalid json');
+  const { secret, claimedSprint, budget, stats } = body;
   if (typeof secret !== 'string' || !secret) return badRequest('missing secret');
-  if (!Number.isFinite(claimedSprint)) return badRequest('missing claimedSprint');
-  // Same treatment as finish.js — a non-finite/non-numeric claim just means
-  // "nothing to record" rather than letting garbage into the column.
-  const claimedBudget = Number.isFinite(budget) ? budget : null;
+  if (int(claimedSprint) === null) return badRequest('missing claimedSprint');
+
+  const row = await env.DB.prepare(
+    'SELECT created_at, action_count, logged_tick FROM runs WHERE session_secret = ? AND finished_at IS NULL'
+  ).bind(secret).first();
+  if (!row) return json({ ok: false });
 
   const now = Date.now();
+  const delivery = checkDelivery(row, body, now);
+  if (delivery.error) return json({ ok: false, reason: delivery.error });
+
+  // Matching action_count makes this safe against two deliveries at once.
   const result = await env.DB.prepare(
     `UPDATE runs SET
-      last_checkpoint_at = ?,
-      checkpoint_count = checkpoint_count + 1,
-      claimed_sprint = ?,
-      claimed_budget = ?,
-      claimed_income = ?,
-      claimed_salaries = ?,
-      claimed_lost = ?,
-      claimed_kills = ?
-    WHERE session_secret = ? AND finished_at IS NULL`
+      last_checkpoint_at = ?, checkpoint_count = checkpoint_count + 1,
+      claimed_sprint = ?, claimed_budget = ?, claimed_income = ?, claimed_salaries = ?, claimed_lost = ?, claimed_kills = ?,
+      action_log = action_log || ?, action_count = action_count + ?, logged_tick = ?
+    WHERE session_secret = ? AND finished_at IS NULL AND action_count = ? AND logged_tick <= ?`
   ).bind(
-    now, claimedSprint, claimedBudget,
-    stats?.income ?? null, stats?.salaries ?? null, stats?.lost ?? null, stats?.kills ?? null,
-    secret
+    now, int(claimedSprint), int(budget), int(stats?.income), int(stats?.salaries), int(stats?.lost), int(stats?.kills),
+    packLog(delivery.add), delivery.add.length, delivery.tick,
+    secret, row.action_count, delivery.tick
   ).run();
 
-  // Silently no-op for an unknown/already-finished session — a checkpoint
-  // failing is never fatal to gameplay (see js/leaderboard.js's try/catch),
-  // so there's no reason to surface this as a hard error to the client.
-  return json({ ok: result.meta.changes > 0 });
+  // A failed checkpoint is never fatal: the client resends from `have` next time.
+  const ok = result.meta.changes > 0;
+  return json(ok ? { ok, have: row.action_count + delivery.add.length } : { ok });
 }

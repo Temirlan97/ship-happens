@@ -547,9 +547,11 @@ describe('the name dialog submit flow (via the real button click)', () => {
   it('on success, hides the dialog and refreshes the leaderboard list', async () => {
     fetch
       .mockReturnValueOnce(Promise.resolve({ json: () => Promise.resolve({ secret: 's1' }) })) // runStart
+      .mockReturnValueOnce(Promise.resolve({ json: () => Promise.resolve({ qualifiesForName: true }) })) // finishRun
       .mockReturnValueOnce(Promise.resolve({ json: () => Promise.resolve({ ok: true, name: 'Alice' }) })) // submitName
       .mockReturnValueOnce(Promise.resolve({ json: () => Promise.resolve({ entries: [{ name: 'Alice', sprint: 5 }] }) })); // fetchLeaderboard
     await Game.Leaderboard.runStart(); // establishes a real leaderboard session directly (Core.start() doesn't await it)
+    await Game.Leaderboard.finishRun(5, 1, {}, 'bankrupt', { log: [], tick: 1, ok: true });
     UI.showNameDialog(2);
     el('nameDialogInput').value = 'Alice';
     el('nameDialogSubmitBtn').click();

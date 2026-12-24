@@ -16,7 +16,7 @@ const JS_DIR = path.resolve(__dirname, '../../js');
 // test wants running in the background.
 const SCRIPT_ORDER = [
   'config.js', 'audio.js', 'path.js', 'camera.js', 'entities.js', 'waves.js',
-  'leaderboard.js', 'feedback.js', 'gl.js', 'models.js', 'view.js', 'game.js', 'ui.js'
+  'leaderboard.js', 'feedback.js', 'gl.js', 'models.js', 'view.js', 'replay.js', 'game.js', 'ui.js'
 ];
 
 /**

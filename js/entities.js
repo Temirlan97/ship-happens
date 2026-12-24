@@ -14,6 +14,7 @@
 (function () {
   const CFG = window.Game.Config;
   const PATH = window.Game.Path;
+  const hypot = PATH.hypot; // not Math.hypot, see path.js
 
   // ---------------------------------------------------------------- Enemy --
   class Enemy {
@@ -61,7 +62,7 @@
       const target = this.waypoints[this.wpIndex + 1];
       if (!target) { this.reachedEnd = true; return; }
       const dx = target.x - this.x, dy = target.y - this.y;
-      const dist = Math.hypot(dx, dy);
+      const dist = hypot(dx, dy);
       if (dist > 0.5) this.dir = { x: dx / dist, y: dy / dist };
       const step = this.effectiveSpeed * dt;
       if (step >= dist) {
@@ -84,7 +85,7 @@
       this.h = 0.6; // height above the deck, board units
       this.elapsed = 0;
       if (this.kind === 'lob') {
-        const dist = Math.hypot(this.targetX - this.x, this.targetY - this.y);
+        const dist = hypot(this.targetX - this.x, this.targetY - this.y);
         this.duration = Math.max(0.15, dist / this.speed);
         this.startX = this.x; this.startY = this.y;
         this.arcHeight = 0.9 + dist * 0.004; // board units
@@ -111,7 +112,7 @@
         ty = this.lastY !== undefined ? this.lastY : this.y;
       }
       const dx = tx - this.x, dy = ty - this.y;
-      const dist = Math.hypot(dx, dy);
+      const dist = hypot(dx, dy);
       if (this.startDist === undefined) this.startDist = Math.max(1, dist);
       this.h = 0.28 + 0.34 * Math.min(1, dist / this.startDist);
       const step = this.speed * dt;
@@ -288,12 +289,12 @@
 
       if (this.def.attack === 'lob') {
         window.Game.Audio.sreShoot();
-        const flightTime = Math.hypot(target.x - this.x, target.y - this.y) / this.def.projectileSpeed;
+        const flightTime = hypot(target.x - this.x, target.y - this.y) / this.def.projectileSpeed;
         const dirTarget = target.waypoints[target.wpIndex + 1];
         let px = target.x, py = target.y;
         if (dirTarget) {
           const dx = dirTarget.x - target.x, dy = dirTarget.y - target.y;
-          const d = Math.hypot(dx, dy) || 1;
+          const d = hypot(dx, dy) || 1;
           px += (dx / d) * target.effectiveSpeed * flightTime;
           py += (dy / d) * target.effectiveSpeed * flightTime;
         }

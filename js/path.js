@@ -15,6 +15,10 @@
   const CELL_PX = 66;
   const HALF_COLS = (COLS - 1) / 2, HALF_ROWS = (ROWS - 1) / 2;
 
+  // Math.hypot is allowed to round differently in each browser engine, sqrt is
+  // not. The server replays runs, so every gameplay distance must be exact.
+  function hypot(a, b) { return Math.sqrt(a * a + b * b); }
+
   let originX = 0, originY = 0;
   let BOARD_W = 0, BOARD_H = 0;
   const waypoints = [];
@@ -36,7 +40,7 @@
   // Distance along the deck between two pixel-space points.
   function dist(ax, ay, bx, by) {
     const a = (ax - bx) / (TILE_W / 2), b = (ay - by) / (TILE_H / 2);
-    return Math.hypot((a + b) / 2, (b - a) / 2) * CELL_PX;
+    return hypot((a + b) / 2, (b - a) / 2) * CELL_PX;
   }
 
   const TURNS = [[0, 1], [13, 1], [13, 4], [2, 4], [2, 8], [15, 8]];
@@ -69,6 +73,7 @@
   }
 
   window.Game.Path = {
+    hypot,
     init: relayout, relayout, cellCenter, screenToCell, toBoard, fromBoard, dist, isBuildable, CELL_PX, TURNS,
     get waypoints() { return waypoints; },
     get BOARD_W() { return BOARD_W; },

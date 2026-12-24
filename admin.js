@@ -20,10 +20,13 @@
     const input = el('passwordInput');
     const errorEl = el('passwordError');
     password = input.value;
+    input.value = '';
     const res = await authedFetch('/api/admin/stats');
-    if (res.status === 401) {
+    if (!res.ok) {
       password = null;
-      errorEl.textContent = 'Wrong password.';
+      errorEl.textContent = res.status === 401 ? 'Wrong password.'
+        : res.status === 429 ? 'Too many wrong passwords from here. Try again in 15 minutes.'
+        : 'The server had a problem. Try again.';
       errorEl.classList.remove('hidden');
       return;
     }
@@ -111,6 +114,7 @@
         run.finished_at ? formatDuration(run.duration_seconds) : '—',
         run.checkpoint_count,
         run.suspicious ? (run.suspicious_reason || 'yes') : 'no',
+        { 1: 'genuine', 2: 'checking', '-1': 'rejected' }[run.verified] || 'not checked',
         run.approved ? 'yes' : 'no'
       ];
       cells.forEach((value) => {

@@ -7,6 +7,13 @@
 // funding rounds (FUNDING_STAGES) rather than a flat wave counter.
 (function () {
   const Config = {
+    // Bump whenever a change alters how a run plays out (balance, simulation
+    // order, step size). The server replays each run with its own copy of the
+    // game, so a tab still running older rules is recorded but not ranked.
+    // tests/logic/replay.test.js fails if the rules change without a bump.
+    SIM_VERSION: 1,
+    STEP: 1 / 60, // seconds of game time per simulation step, at every speed
+
     CELL: 60,
     COLS: 16,
     ROWS: 10,

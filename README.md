@@ -36,14 +36,16 @@ See `tests/README.md` for how the test suite is organized and why.
 
 ## Deploying (Cloudflare Pages)
 
-The game is a static site, so deploys are a plain directory upload — no
-build step. `.assetsignore` excludes everything that isn't part of the
-shipped game (tests, coverage, source art, docs, `node_modules`) from the
-upload.
+Nothing is bundled, but only `dist/` is ever published: `scripts/build.js`
+copies an allow-list of files there. Never deploy the project root. Pages
+uploads everything it finds, including `.dev.vars` with the admin password.
+
+If a deploy adds a file to `migrations/`, apply it first:
+`npx wrangler d1 migrations apply ship-happens-leaderboard --remote`.
 
 ```bash
 npx wrangler login   # once, opens a browser to authorize this machine
-npm run deploy        # wrangler pages deploy . --project-name=ship-happens
+npm run deploy        # build, then wrangler pages deploy dist --project-name=ship-happens
 ```
 
 The first deploy creates the `ship-happens` Pages project if it doesn't

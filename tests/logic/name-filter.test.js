@@ -46,4 +46,18 @@ describe('filterName', () => {
   it('collapses internal whitespace runs', () => {
     expect(filterName('Al   ice')).toEqual({ ok: true, cleaned: 'Al ice' });
   });
+
+  it('sees through disguised profanity', () => {
+    for (const name of ['fu\u200bck', 'ｆｕｃｋ', 'f u c k', 'f.u.c.k', 'sh1t', 'b!tch', 'fúck', 'fuсk', 'n4zi']) expect(filterName(name), name).toEqual({ ok: false, reason: 'profanity' });
+  });
+
+  it('removes invisible, direction-flipping and stacked characters', () => {
+    expect(filterName('\u202eAda\u2066')).toEqual({ ok: true, cleaned: 'Ada' });
+    expect(filterName('\u200b\u3164\u2800')).toEqual({ ok: false, reason: 'empty' });
+    expect(filterName('Z' + '\u0335'.repeat(15)).cleaned.length).toBe(3);
+  });
+
+  it('leaves real names from anywhere alone', () => {
+    for (const name of ['Ms Rich', 'ПРо', 'Nour Eldien Ayman', 'José', '李小龙', 'J. R. R. Tolkien', 'Player 1', '🚀 Ada']) expect(filterName(name)).toEqual({ ok: true, cleaned: name.normalize('NFKC') });
+  });
 });

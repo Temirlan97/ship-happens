@@ -1,8 +1,9 @@
 import { json } from '../../_shared/http.js';
-import { isAuthorized, unauthorizedResponse } from '../../_shared/adminAuth.js';
+import { denyUnlessAdmin } from '../../_shared/adminAuth.js';
 
 export async function onRequestGet({ request, env }) {
-  if (!isAuthorized(request, env)) return unauthorizedResponse();
+  const denied = await denyUnlessAdmin(request, env);
+  if (denied) return denied;
 
   const totals = await env.DB.prepare(
     `SELECT

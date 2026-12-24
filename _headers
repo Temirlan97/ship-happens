@@ -1,12 +1,20 @@
 /*
-  Content-Security-Policy: default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self' static.cloudflareinsights.com *.sentry-cdn.com; connect-src 'self' cloudflareinsights.com *.sentry.io; worker-src 'self' blob:; base-uri 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self' static.cloudflareinsights.com js-de.sentry-cdn.com browser.sentry-cdn.com; connect-src 'self' cloudflareinsights.com o4512036325031936.ingest.de.sentry.io; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Frame-Options: DENY
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
+  Strict-Transport-Security: max-age=31536000
+  Cross-Origin-Opener-Policy: same-origin
   Permissions-Policy: geolocation=(), microphone=(), camera=()
 
+# Pages serves admin.html at /admin, so rules need both spellings. One block
+# per path: a second block for the same path replaces the first.
 /admin.html
   X-Robots-Tag: noindex
+  Cache-Control: no-cache
+/admin
+  X-Robots-Tag: noindex
+  Cache-Control: no-cache
 
 # The HTML entry points change on every deploy — always revalidate with
 # the server instead of trusting Cloudflare's default 4-hour cache, so a
@@ -26,6 +34,4 @@
 /
   Cache-Control: no-cache
 /index.html
-  Cache-Control: no-cache
-/admin.html
   Cache-Control: no-cache
