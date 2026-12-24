@@ -3,8 +3,15 @@ name = "ship-happens"
 pages_build_output_dir = "dist"
 compatibility_date = "2026-09-06"
 
+# Two games, two databases: functions/v1 only ever uses DB, functions/v2 only DB_V2.
 [[d1_databases]]
 binding = "DB"
 database_name = "ship-happens-leaderboard"
 database_id = "5855b67f-1e6c-45e1-9030-99bef56350df"
-migrations_dir = "migrations"
+migrations_dir = "migrations/v1"
+
+[[d1_databases]]
+binding = "DB_V2"
+database_name = "ship-happens-v2"
+database_id = "TODO-id-printed-by-wrangler-d1-create-ship-happens-v2"
+migrations_dir = "migrations/v2"

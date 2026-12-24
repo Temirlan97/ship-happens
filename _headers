@@ -7,15 +7,6 @@
   Cross-Origin-Opener-Policy: same-origin
   Permissions-Policy: geolocation=(), microphone=(), camera=()
 
-# Pages serves admin.html at /admin, so rules need both spellings. One block
-# per path: a second block for the same path replaces the first.
-/admin.html
-  X-Robots-Tag: noindex
-  Cache-Control: no-cache
-/admin
-  X-Robots-Tag: noindex
-  Cache-Control: no-cache
-
 # The HTML entry points change on every deploy — always revalidate with
 # the server instead of trusting Cloudflare's default 4-hour cache, so a
 # deploy can never leave a browser silently stuck on a stale page for
@@ -23,7 +14,7 @@
 # a fast conditional revalidation (near-instant 304 via Cloudflare's ETag)
 # before using it, rather than skipping the network entirely.
 #
-# NOTE: this only works here because Cloudflare Pages serves these two
+# NOTE: this only works here because Cloudflare Pages serves these
 # paths dynamically (cf-cache-status: DYNAMIC) — confirmed by testing that
 # Cache-Control set here does NOT apply to static-asset requests
 # (js/*.js, css/*.css: cf-cache-status MISS/HIT), even though every other
@@ -33,5 +24,13 @@
 # for them here, they won't take effect.
 /
   Cache-Control: no-cache
-/index.html
+/v1/
+  Cache-Control: no-cache
+/v2/
+  Cache-Control: no-cache
+/v1/admin
+  X-Robots-Tag: noindex
+  Cache-Control: no-cache
+/v2/admin
+  X-Robots-Tag: noindex
   Cache-Control: no-cache

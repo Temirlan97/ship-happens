@@ -9,6 +9,18 @@ round closes.
 Plain HTML/CSS/JavaScript, no build step, no external runtime
 dependencies — open `index.html` in a browser with WebGL 2 and it runs.
 
+## Two games, one site
+
+| Address | Game | Files | API | Database (binding) | Admin page and password |
+|---|---|---|---|---|---|
+| `/` and `/v2` | new, 3D | `v2/`, `functions/v2/` | `/v2/api/*` | `ship-happens-v2` (`DB_V2`), `migrations/v2/` | `/v2/admin`, `ADMIN_PASSWORD_V2` |
+| `/v1` | the original | `v1/`, `functions/v1/` | `/v1/api/*` | `ship-happens-leaderboard` (`DB`), `migrations/v1/` | `/v1/admin`, `ADMIN_PASSWORD` |
+
+They share nothing but this repo, the deploy and `_headers`: no code, data or
+browser storage (`ship_happens_*` vs `ship_happens_v2_*`) crosses over. Never
+import from one into the other. `/` is `v2/index.html` with its file links
+pointed at `/v2/` by `scripts/build.js`.
+
 ## Running it locally
 
 Any static file server works, since the game fetches its own assets by
@@ -32,7 +44,7 @@ npm run test:watch # watch mode
 npm run coverage   # coverage report (text + tests/../coverage/index.html)
 ```
 
-See `tests/README.md` for how the test suite is organized and why.
+See `v2/tests/README.md` for how the test suite is organized and why.
 
 ## Deploying (Cloudflare Pages)
 
@@ -41,7 +53,8 @@ copies an allow-list of files there. Never deploy the project root. Pages
 uploads everything it finds, including `.dev.vars` with the admin password.
 
 If a deploy adds a file to `migrations/`, apply it first:
-`npx wrangler d1 migrations apply ship-happens-leaderboard --remote`.
+`npx wrangler d1 migrations apply ship-happens-v2 --remote`
+(or `ship-happens-leaderboard` for the old game).
 
 ```bash
 npx wrangler login   # once, opens a browser to authorize this machine
