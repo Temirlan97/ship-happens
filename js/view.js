@@ -259,7 +259,7 @@
     const T = PATH.TURNS.map(([c, q]) => [c - 7.5, q - 4.5]); let off = (gt * 0.9) % 0.8;
     for (let i = 0; i < T.length - 1; i++) {
       const [ax, az] = T[i], [bx, bz] = T[i + 1], len = Math.abs(bx - ax) + Math.abs(bz - az), ux = (bx - ax) / len, uz = (bz - az) / len, yaw = Math.atan2(ux, uz); let s = off;
-      for (; s < len; s += 0.8) { d.save().at(ax + ux * s, 0.034, az + uz * s).ry(yaw); [-1, 1].forEach((k) => { d.save().at(k * 0.075, 0, 0).ry(k * 0.85 + Math.PI / 2); d.box(0, 0, 0, 0.2, 0.012, 0.05, '#25f2c8', 0.004, 0.55); d.restore(); }); d.restore(); }
+      for (; s < len; s += 0.8) { d.save().at(ax + ux * s, 0.034, az + uz * s).ry(yaw); [-1, 1].forEach((k) => { d.save().at(k * 0.075, 0, 0).ry(k * -0.85 + Math.PI / 2); d.box(0, 0, 0, 0.2, 0.012, 0.05, '#25f2c8', 0.004, 0.55); d.restore(); }); d.restore(); }
       off = s - len;
     }
     spawnGlow = Math.max(0, spawnGlow - dt * 1.5);
