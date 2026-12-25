@@ -13,7 +13,7 @@ import { execSync } from 'node:child_process';
 
 const GAMES = {
   v1: ['index.html', 'admin.html', 'admin.js', 'admin.css', 'css', 'js', 'assets'],
-  v2: ['index.html', 'admin.html', 'admin.js', 'admin.css', 'favicon.svg', 'css', 'js']
+  v2: ['index.html', 'admin.html', 'admin.js', 'admin.css', 'favicon.svg', 'preview.jpg', 'css', 'js']
 };
 const HOME = 'v2'; // the game served at the bare domain
 

@@ -10,6 +10,7 @@
     "coverage": "vitest run --coverage",
     "build": "node scripts/build.js",
     "pages:dev": "node scripts/build.js && wrangler pages dev dist --port 8788",
+    "preview-image": "node scripts/preview-image.js",
     "screenshot": "node scripts/screenshot.js",
     "deploy": "node scripts/build.js && wrangler pages deploy dist --project-name=ship-happens"
   },
